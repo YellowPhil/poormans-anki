@@ -2,6 +2,7 @@ export 'src/domain/deck.dart';
 export 'src/domain/flashcard.dart';
 export 'src/domain/rating.dart';
 export 'src/domain/review_entry.dart';
+export 'src/domain/study_preferences.dart';
 export 'src/sync/card_scheduler.dart';
 export 'src/sync/collection.dart';
 export 'src/sync/memory_sync_server.dart';

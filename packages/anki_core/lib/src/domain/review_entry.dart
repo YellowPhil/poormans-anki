@@ -9,6 +9,7 @@ class ReviewEntry {
     required this.deckId,
     required this.rating,
     required this.reviewedAt,
+    this.due,
   });
 
   factory ReviewEntry.fromJson(Map<String, dynamic> json) {
@@ -20,6 +21,9 @@ class ReviewEntry {
       deckId: json['deckId'] as String,
       rating: Rating.fromValue(json['rating'] as int),
       reviewedAt: reviewedAt,
+      due: json['due'] == null
+          ? null
+          : DateTime.parse(json['due'] as String).toUtc(),
     );
   }
 
@@ -28,6 +32,9 @@ class ReviewEntry {
   final String deckId;
   final Rating rating;
   final DateTime reviewedAt;
+
+  /// Load-balanced due date chosen at review time; null keeps FSRS fuzz.
+  final DateTime? due;
 
   static String legacyId(String cardId, DateTime reviewedAt) =>
       'v1:$cardId@${reviewedAt.toUtc().toIso8601String()}';
@@ -38,5 +45,6 @@ class ReviewEntry {
     'deckId': deckId,
     'rating': rating.value,
     'reviewedAt': reviewedAt.toUtc().toIso8601String(),
+    if (due case final due?) 'due': due.toUtc().toIso8601String(),
   };
 }

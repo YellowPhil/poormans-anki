@@ -3,6 +3,7 @@ import 'package:fsrs/fsrs.dart' as fsrs;
 import '../domain/deck.dart';
 import '../domain/flashcard.dart';
 import '../domain/review_entry.dart';
+import '../domain/study_preferences.dart';
 import 'card_scheduler.dart';
 import 'op.dart';
 
@@ -47,6 +48,8 @@ class CardRow {
     required this.createdAt,
     required this.updatedAt,
     this.removed = false,
+    this.postponedDue,
+    this.postponedAt,
   });
 
   factory CardRow.fromJson(Map<String, dynamic> json) => CardRow(
@@ -57,6 +60,8 @@ class CardRow {
     createdAt: DateTime.parse(json['createdAt'] as String).toUtc(),
     updatedAt: DateTime.parse(json['updatedAt'] as String).toUtc(),
     removed: json['removed'] as bool? ?? false,
+    postponedDue: _optionalDate(json['postponedDue']),
+    postponedAt: _optionalDate(json['postponedAt']),
   );
 
   final String id;
@@ -67,11 +72,18 @@ class CardRow {
   final DateTime updatedAt;
   final bool removed;
 
+  /// Latest [CardPostponed]; it stops applying once a review at or after
+  /// [postponedAt] exists.
+  final DateTime? postponedDue;
+  final DateTime? postponedAt;
+
   CardRow copyWith({
     String? front,
     String? back,
     DateTime? updatedAt,
     bool? removed,
+    DateTime? postponedDue,
+    DateTime? postponedAt,
   }) => CardRow(
     id: id,
     deckId: deckId,
@@ -80,6 +92,8 @@ class CardRow {
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     removed: removed ?? this.removed,
+    postponedDue: postponedDue ?? this.postponedDue,
+    postponedAt: postponedAt ?? this.postponedAt,
   );
 
   Map<String, dynamic> toJson() => {
@@ -90,7 +104,12 @@ class CardRow {
     'createdAt': createdAt.toUtc().toIso8601String(),
     'updatedAt': updatedAt.toUtc().toIso8601String(),
     'removed': removed,
+    if (postponedDue case final due?) 'postponedDue': due.toIso8601String(),
+    if (postponedAt case final at?) 'postponedAt': at.toIso8601String(),
   };
+
+  static DateTime? _optionalDate(Object? raw) =>
+      raw == null ? null : DateTime.parse(raw as String).toUtc();
 }
 
 /// The reducer every replica runs. [apply] must stay idempotent per op:
@@ -117,6 +136,12 @@ class Collection {
     for (final raw in _rows(json['reviews'])) {
       c._insertReview(ReviewEntry.fromJson(raw));
     }
+    if (json['preferences'] case final Map<String, dynamic> preferences) {
+      c._preferences = StudyPreferences.fromJson(preferences);
+      c._preferencesChangedAt = DateTime.parse(
+        json['preferencesChangedAt'] as String,
+      ).toUtc();
+    }
     for (final row in c._cards.values) {
       if (!row.removed) c._reschedule(row);
     }
@@ -129,6 +154,12 @@ class Collection {
   final _reviews = <String, ReviewEntry>{};
   final _byCard = <String, List<ReviewEntry>>{};
   final _scheduling = <String, fsrs.Card>{};
+  StudyPreferences? _preferences;
+  DateTime? _preferencesChangedAt;
+
+  StudyPreferences get preferences => _preferences ?? const StudyPreferences();
+
+  DateTime? get preferencesChangedAt => _preferencesChangedAt;
 
   bool get isPristine => _decks.isEmpty;
 
@@ -151,6 +182,8 @@ class Collection {
       c._byCard[key] = [...value];
     }
     c._scheduling.addAll(_scheduling);
+    c._preferences = _preferences;
+    c._preferencesChangedAt = _preferencesChangedAt;
     return c;
   }
 
@@ -163,6 +196,8 @@ class Collection {
     for (final MapEntry(:key, :value) in _byCard.entries) {
       c._byCard[key] = [...value];
     }
+    c._preferences = _preferences;
+    c._preferencesChangedAt = _preferencesChangedAt;
     for (final row in c._cards.values) {
       if (!row.removed) c._reschedule(row);
     }
@@ -178,6 +213,8 @@ class Collection {
     CardEdited() => _editCard(op),
     CardRemoved() => _removeCard(op),
     CardReviewed() => _review(op),
+    CardPostponed() => _postpone(op),
+    PreferencesChanged() => _changePreferences(op),
   };
 
   bool _createDeck(DeckCreated op) {
@@ -283,15 +320,63 @@ class Collection {
       deckId: row == null || row.deckId.isEmpty ? op.deckId : row.deckId,
       rating: op.rating,
       reviewedAt: op.reviewedAt,
+      due: op.due,
     );
     final last = _insertReview(entry);
     final scheduler = this.scheduler;
     if (row == null || row.removed || scheduler == null) return true;
     final current = _scheduling[row.id];
-    _scheduling[row.id] = last && current != null
-        ? scheduler.review(current, entry)
-        : scheduler.fold(row.createdAt, _byCard[row.id]!);
+    _scheduling[row.id] = _postponed(
+      row,
+      last && current != null
+          ? scheduler.review(current, entry)
+          : scheduler.fold(row.createdAt, _byCard[row.id]!),
+    );
     return true;
+  }
+
+  bool _postpone(CardPostponed op) {
+    final row = _cards[op.cardId];
+    if (row == null || row.removed) return false;
+    if (row.postponedAt case final at?) {
+      final byTime = op.issuedAt.compareTo(at);
+      if (byTime < 0 || (byTime == 0 && !op.due.isAfter(row.postponedDue!))) {
+        return false;
+      }
+    }
+    final next = row.copyWith(postponedDue: op.due, postponedAt: op.issuedAt);
+    _cards[row.id] = next;
+    _reschedule(next);
+    return true;
+  }
+
+  bool _changePreferences(PreferencesChanged op) {
+    if (_preferencesChangedAt case final at?) {
+      final byTime = op.issuedAt.compareTo(at);
+      if (byTime < 0 ||
+          (byTime == 0 &&
+              _canonical(op.preferences).compareTo(_canonical(preferences)) <=
+                  0)) {
+        return false;
+      }
+    }
+    _preferences = op.preferences;
+    _preferencesChangedAt = op.issuedAt;
+    return true;
+  }
+
+  static String _canonical(StudyPreferences p) => p.toJson().toString();
+
+  fsrs.Card _postponed(CardRow row, fsrs.Card card) {
+    final due = row.postponedDue;
+    final at = row.postponedAt;
+    if (due == null || at == null || card.state != fsrs.State.review) {
+      return card;
+    }
+    final lastReview = _byCard[row.id]?.lastOrNull?.reviewedAt;
+    return lastReview != null && !lastReview.isBefore(at)
+        ? card
+        : card.copyWith(due: due);
   }
 
   /// Returns whether [entry] landed at the end of its card's ordered reviews.
@@ -309,9 +394,9 @@ class Collection {
   void _reschedule(CardRow row) {
     final scheduler = this.scheduler;
     if (scheduler == null) return;
-    _scheduling[row.id] = scheduler.fold(
-      row.createdAt,
-      _byCard[row.id] ?? const [],
+    _scheduling[row.id] = _postponed(
+      row,
+      scheduler.fold(row.createdAt, _byCard[row.id] ?? const []),
     );
   }
 
@@ -420,6 +505,25 @@ class Collection {
           deckId: r.deckId,
           rating: r.rating,
           reviewedAt: r.reviewedAt,
+          due: r.due,
+        ),
+      for (final c in cards)
+        if (c case CardRow(
+          removed: false,
+          :final postponedDue?,
+          :final postponedAt?,
+        ))
+          CardPostponed(
+            id: newId(),
+            issuedAt: postponedAt,
+            cardId: c.id,
+            due: postponedDue,
+          ),
+      if (_preferences case final preferences?)
+        PreferencesChanged(
+          id: newId(),
+          issuedAt: _preferencesChangedAt!,
+          preferences: preferences,
         ),
       for (final c in cards)
         if (c.removed)
@@ -446,6 +550,10 @@ class Collection {
       ]..sort((a, b) => a.id.compareTo(b.id)))
         r.toJson(),
     ],
+    if (_preferences case final preferences?) ...{
+      'preferences': preferences.toJson(),
+      'preferencesChangedAt': _preferencesChangedAt!.toIso8601String(),
+    },
   };
 
   static int _compareReviews(ReviewEntry a, ReviewEntry b) {

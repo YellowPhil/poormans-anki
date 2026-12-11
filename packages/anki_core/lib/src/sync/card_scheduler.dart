@@ -17,7 +17,96 @@ class CardScheduler {
   fsrs.Card initial(DateTime createdAt) =>
       fsrs.Card(cardId: createdAt.millisecondsSinceEpoch, due: createdAt);
 
-  fsrs.Card review(fsrs.Card card, ReviewEntry entry) =>
+  fsrs.Card review(fsrs.Card card, ReviewEntry entry) {
+    final next = _review(card, entry, fuzz: fuzz);
+    final due = entry.due;
+    return due != null &&
+            next.state == fsrs.State.review &&
+            due.isAfter(entry.reviewedAt)
+        ? next.copyWith(due: due)
+        : next;
+  }
+
+  fsrs.Card fold(DateTime createdAt, Iterable<ReviewEntry> ordered) =>
+      ordered.fold(initial(createdAt), review);
+
+  /// Due date inside the FSRS fuzz window of [entry] that minimizes
+  /// [loadOf], ties broken by the review id. Null without [fuzz] or when the
+  /// result is not a review interval of at least [minBalancedDays]; a window
+  /// of only infinite load (days off) extends by up to [maxDayOffShift] days.
+  DateTime? balancedDue(
+    fsrs.Card card,
+    ReviewEntry entry, {
+    required double Function(DateTime due) loadOf,
+  }) {
+    if (!fuzz) return null;
+    final planned = _review(card, entry, fuzz: false);
+    if (planned.state != fsrs.State.review) return null;
+    final interval = planned.due.difference(entry.reviewedAt).inDays;
+    if (interval < minBalancedDays) return null;
+    final (shortest, longest) = fuzzRange(interval);
+    DateTime dueAfter(int days) => entry.reviewedAt.add(Duration(days: days));
+    var candidates = [
+      for (var days = shortest; days <= longest; days++)
+        (due: dueAfter(days), load: loadOf(dueAfter(days))),
+    ];
+    if (candidates.every((c) => c.load.isInfinite)) {
+      candidates = [
+        for (var days = longest + 1; days <= longest + maxDayOffShift; days++)
+          (due: dueAfter(days), load: loadOf(dueAfter(days))),
+      ].where((c) => c.load.isFinite).take(1).toList();
+      if (candidates.isEmpty) return null;
+    }
+    final lightest = candidates.map((c) => c.load).reduce(math.min);
+    final ties = [
+      for (final c in candidates)
+        if (c.load == lightest) c.due,
+    ];
+    return ties[SeededRandom(fnv1a(entry.id)).nextInt(ties.length)];
+  }
+
+  static const minBalancedDays = 3;
+  static const maxDayOffShift = 14;
+
+  /// Mirrors the private window of `fsrs` 2.x so balancing never leaves the
+  /// range FSRS itself would have drawn from.
+  static (int, int) fuzzRange(int intervalDays) {
+    var delta = 1.0;
+    for (final range in fsrs.fuzzRanges) {
+      delta +=
+          range['factor']! *
+          math.max(
+            math.min(intervalDays.toDouble(), range['end']!) - range['start']!,
+            0.0,
+          );
+    }
+    final longest = math.min(
+      (intervalDays + delta).round(),
+      _fsrs.maximumInterval,
+    );
+    final shortest = math.min(
+      math.max(2, (intervalDays - delta).round()),
+      longest,
+    );
+    return (shortest, longest);
+  }
+
+  /// Probability of recall at [at]; 0 for a card never reviewed.
+  double retrievability(fsrs.Card card, DateTime at) =>
+      _fsrs.getCardRetrievability(card, currentDateTime: at.toUtc());
+
+  /// Last moment [card]'s retrievability is still at least [floor].
+  DateTime? recallDeadline(fsrs.Card card, double floor) {
+    final lastReview = card.lastReview;
+    final stability = card.stability;
+    if (lastReview == null || stability == null) return null;
+    final decay = -_fsrs.parameters[20];
+    final factor = math.pow(0.9, 1 / decay) - 1;
+    final days = stability / factor * (math.pow(floor, 1 / decay) - 1);
+    return lastReview.add(Duration(days: days.floor()));
+  }
+
+  fsrs.Card _review(fsrs.Card card, ReviewEntry entry, {required bool fuzz}) =>
       fsrs.Scheduler.customRandom(
             SeededRandom(fnv1a(entry.id)),
             enableFuzzing: fuzz,
@@ -29,8 +118,7 @@ class CardScheduler {
           )
           .card;
 
-  fsrs.Card fold(DateTime createdAt, Iterable<ReviewEntry> ordered) =>
-      ordered.fold(initial(createdAt), review);
+  static final _fsrs = fsrs.Scheduler();
 
   /// 32-bit FNV-1a over UTF-16 code units; `String.hashCode` differs between
   /// the VM and the web.
