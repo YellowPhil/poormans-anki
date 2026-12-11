@@ -20,7 +20,8 @@ import 'review_queue.dart';
 import 'session_done.dart';
 
 /// Phone review: the card is as tall as its text and rests above the
-/// screen's centre, ratings follow the answer. [deckId] null reviews every
+/// screen's centre, ratings follow the answer. A tap anywhere around the card
+/// reveals the answer. [deckId] null reviews every
 /// deck.
 class MobileReview extends ConsumerStatefulWidget {
   const MobileReview({super.key, this.deckId});
@@ -141,18 +142,24 @@ class _MobileReviewState extends ConsumerState<MobileReview> {
         Expanded(
           child: card == null
               ? const SessionDone(compact: true)
-              : Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                  child: _CardPlacement(
-                    key: ValueKey(card.id),
-                    revealed: _isRevealed(card),
-                    child: _CardSheet(
-                      card: card,
+              : GestureDetector(
+                  key: const Key('review-card'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _revealedCardId = card.id),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                    child: _CardPlacement(
+                      key: ValueKey(card.id),
                       revealed: _isRevealed(card),
-                      onReveal: () => setState(() => _revealedCardId = card.id),
-                      onRate: (rating) => _rate(card, rating),
-                      onActions: () =>
-                          _showActions(card, deckNames[card.deckId] ?? ''),
+                      child: _CardSheet(
+                        card: card,
+                        revealed: _isRevealed(card),
+                        onReveal: () =>
+                            setState(() => _revealedCardId = card.id),
+                        onRate: (rating) => _rate(card, rating),
+                        onActions: () =>
+                            _showActions(card, deckNames[card.deckId] ?? ''),
+                      ),
                     ),
                   ),
                 ),
@@ -308,43 +315,38 @@ class _CardSheet extends StatelessWidget {
                   28,
                   _scrollFadeHeight,
                 ),
-                child: GestureDetector(
-                  key: const Key('review-card'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onReveal,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      CardFace(
-                        card.front,
-                        selectable: false,
-                        style: TextStyle(
-                          fontSize: frontFontSize,
-                          letterSpacing: t.tracking(-frontFontSize / 48),
-                          height: 1.2,
-                          color: t.text,
-                        ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    CardFace(
+                      card.front,
+                      selectable: false,
+                      style: TextStyle(
+                        fontSize: frontFontSize,
+                        letterSpacing: t.tracking(-frontFontSize / 48),
+                        height: 1.2,
+                        color: t.text,
                       ),
-                      if (revealed && card.back.isNotEmpty) ...[
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 18),
-                          child: DashedDivider(),
-                        ),
-                        RiseIn(
-                          child: CardFace(
-                            card.back,
-                            selectable: false,
-                            style: TextStyle(
-                              fontSize: backFontSize,
-                              letterSpacing: t.tracking(-backFontSize / 60),
-                              height: backFontSize > 24 ? 1.25 : 1.45,
-                              color: t.text,
-                            ),
+                    ),
+                    if (revealed && card.back.isNotEmpty) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 18),
+                        child: DashedDivider(),
+                      ),
+                      RiseIn(
+                        child: CardFace(
+                          card.back,
+                          selectable: false,
+                          style: TextStyle(
+                            fontSize: backFontSize,
+                            letterSpacing: t.tracking(-backFontSize / 60),
+                            height: backFontSize > 24 ? 1.25 : 1.45,
+                            color: t.text,
                           ),
                         ),
-                      ],
+                      ),
                     ],
-                  ),
+                  ],
                 ),
               ),
             ),

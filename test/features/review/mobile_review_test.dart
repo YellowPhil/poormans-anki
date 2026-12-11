@@ -56,6 +56,15 @@ void main() {
     expect(find.text('1 left'), findsOneWidget);
   });
 
+  testWidgets('a tap below the card reveals the answer', (tester) async {
+    await pumpReview(tester);
+
+    await tester.tapAt(const Offset(195, 740));
+    await tester.pumpAndSettle();
+
+    expect(find.text('to want'), findsOneWidget);
+  });
+
   testWidgets('Good is the widest rating target', (tester) async {
     await pumpReview(tester);
     await tester.tap(find.byKey(const Key('show-answer')));
