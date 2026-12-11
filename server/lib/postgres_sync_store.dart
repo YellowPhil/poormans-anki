@@ -137,6 +137,13 @@ class PostgresSyncStore implements SyncStore {
     UPDATE users SET head_seq = 1, floor_seq = 1
       WHERE email IN (SELECT user_email FROM decks UNION SELECT user_email FROM reviews);
     ''',
+    '''
+    ALTER TABLE cards ADD COLUMN postponed_due timestamptz;
+    ALTER TABLE cards ADD COLUMN postponed_at timestamptz;
+    ALTER TABLE reviews ADD COLUMN due timestamptz;
+    ALTER TABLE users ADD COLUMN preferences jsonb;
+    ALTER TABLE users ADD COLUMN preferences_changed_at timestamptz;
+    ''',
   ];
 
   Future<void> _migrate() async {
@@ -231,8 +238,11 @@ class PostgresSyncStore implements SyncStore {
       CardAdded(:final deckId, :final cardId) => ([deckId], [cardId], null),
       CardEdited(:final cardId) ||
       CardRemoved(:final cardId) ||
-      CardReviewed(:final cardId) => (<String>[], [cardId], null),
+      CardReviewed(:final cardId) ||
+      CardPostponed(:final cardId) => (<String>[], [cardId], null),
+      PreferencesChanged() => (<String>[], <String>[], null),
     };
+    if (op is PreferencesChanged) return _changePreferences(tx, user, op);
     final decks = await tx.execute(
       Sql.named('''
         SELECT id, name, created_at, updated_at, deleted FROM decks
@@ -241,7 +251,7 @@ class PostgresSyncStore implements SyncStore {
     );
     final cards = await tx.execute(
       Sql.named('''
-        SELECT id, deck_id, front, back, created_at, updated_at, removed
+        SELECT $_cardColumns
         FROM cards
         WHERE user_email = @u AND (id = ANY(@ids) OR deck_id = @deck)'''),
       parameters: {
@@ -283,11 +293,15 @@ class PostgresSyncStore implements SyncStore {
     for (final row in slice.cardRows) {
       await tx.execute(
         Sql.named('''
-          INSERT INTO cards (user_email, id, deck_id, front, back, created_at, updated_at, removed)
-          VALUES (@u, @id, @deck, @front, @back, @created, @updated, @removed)
+          INSERT INTO cards (user_email, id, deck_id, front, back, created_at,
+            updated_at, removed, postponed_due, postponed_at)
+          VALUES (@u, @id, @deck, @front, @back, @created, @updated, @removed,
+            @postponedDue, @postponedAt)
           ON CONFLICT (user_email, id) DO UPDATE SET
             front = EXCLUDED.front, back = EXCLUDED.back,
-            updated_at = EXCLUDED.updated_at, removed = EXCLUDED.removed'''),
+            updated_at = EXCLUDED.updated_at, removed = EXCLUDED.removed,
+            postponed_due = EXCLUDED.postponed_due,
+            postponed_at = EXCLUDED.postponed_at'''),
         parameters: {
           'u': user,
           'id': row.id,
@@ -297,14 +311,16 @@ class PostgresSyncStore implements SyncStore {
           'created': _ts(row.createdAt),
           'updated': _ts(row.updatedAt),
           'removed': row.removed,
+          'postponedDue': _optionalTs(row.postponedDue),
+          'postponedAt': _optionalTs(row.postponedAt),
         },
       );
     }
     for (final review in slice.reviews) {
       await tx.execute(
         Sql.named('''
-          INSERT INTO reviews (user_email, id, card_id, deck_id, rating, reviewed_at)
-          VALUES (@u, @id, @card, @deck, @rating, @at)
+          INSERT INTO reviews (user_email, id, card_id, deck_id, rating, reviewed_at, due)
+          VALUES (@u, @id, @card, @deck, @rating, @at, @due)
           ON CONFLICT DO NOTHING'''),
         parameters: {
           'u': user,
@@ -313,15 +329,50 @@ class PostgresSyncStore implements SyncStore {
           'deck': review.deckId,
           'rating': review.rating.value,
           'at': _ts(review.reviewedAt),
+          'due': _optionalTs(review.due),
         },
       );
     }
   }
 
+  /// Same last-writer rule as [Collection.apply], evaluated in SQL so the
+  /// row lock on `users` taken by the push serializes it.
+  Future<void> _changePreferences(
+    TxSession tx,
+    String user,
+    PreferencesChanged op,
+  ) async {
+    final current = await tx.execute(
+      Sql.named('''
+        SELECT preferences, preferences_changed_at FROM users
+        WHERE email = @u'''),
+      parameters: {'u': user},
+    );
+    final slice = Collection.fromJson({
+      if (current.first case [final Object prefs, final DateTime at]) ...{
+        'preferences': _json(prefs),
+        'preferencesChangedAt': at.toUtc().toIso8601String(),
+      },
+    });
+    if (!slice.apply(op)) return;
+    await tx.execute(
+      Sql.named('''
+        UPDATE users SET preferences = @p, preferences_changed_at = @at
+        WHERE email = @u'''),
+      parameters: {
+        'u': user,
+        'p': TypedValue(Type.jsonb, slice.preferences.toJson()),
+        'at': _ts(op.issuedAt),
+      },
+    );
+  }
+
   @override
   Future<CollectionSnapshot> collection(String user) => _pool.runTx((tx) async {
     final head = await tx.execute(
-      Sql.named('SELECT head_seq FROM users WHERE email = @u FOR SHARE'),
+      Sql.named('''
+        SELECT head_seq, preferences, preferences_changed_at FROM users
+        WHERE email = @u FOR SHARE'''),
       parameters: {'u': user},
     );
     if (head.isEmpty) {
@@ -336,13 +387,13 @@ class PostgresSyncStore implements SyncStore {
     );
     final cards = await tx.execute(
       Sql.named('''
-        SELECT id, deck_id, front, back, created_at, updated_at, removed
+        SELECT $_cardColumns
         FROM cards WHERE user_email = @u'''),
       parameters: params,
     );
     final reviews = await tx.execute(
       Sql.named('''
-        SELECT id, card_id, deck_id, rating, reviewed_at
+        SELECT id, card_id, deck_id, rating, reviewed_at, due
         FROM reviews WHERE user_email = @u'''),
       parameters: params,
     );
@@ -359,8 +410,13 @@ class PostgresSyncStore implements SyncStore {
               'deckId': r[2],
               'rating': r[3],
               'reviewedAt': _iso(r[4]),
+              if (r[5] != null) 'due': _iso(r[5]),
             },
         ],
+        if (head.first case [_, final Object prefs, final DateTime at]) ...{
+          'preferences': _json(prefs),
+          'preferencesChangedAt': at.toUtc().toIso8601String(),
+        },
       }),
     );
   });
@@ -400,12 +456,21 @@ class PostgresSyncStore implements SyncStore {
     'createdAt': _iso(r[4]),
     'updatedAt': _iso(r[5]),
     'removed': r[6],
+    if (r[7] != null) 'postponedDue': _iso(r[7]),
+    if (r[8] != null) 'postponedAt': _iso(r[8]),
   };
+
+  static const _cardColumns =
+      'id, deck_id, front, back, created_at, updated_at, removed, '
+      'postponed_due, postponed_at';
 
   static String _iso(Object? value) =>
       (value as DateTime).toUtc().toIso8601String();
 
   static TypedValue _ts(DateTime value) =>
+      TypedValue(Type.timestampWithTimezone, value);
+
+  static TypedValue _optionalTs(DateTime? value) =>
       TypedValue(Type.timestampWithTimezone, value);
 
   static Map<String, dynamic> _json(Object? value) =>

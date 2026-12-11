@@ -166,6 +166,40 @@ void syncStoreContract(
       cardAdded('c4', 'd2'),
       reviewed('c3', 16),
       CardRemoved(id: nextId(), issuedAt: at(17), cardId: 'never-added'),
+      CardReviewed(
+        id: nextId(),
+        issuedAt: at(18),
+        cardId: 'c1',
+        deckId: 'd1',
+        rating: Rating.good,
+        reviewedAt: at(18),
+        due: at(18 + 60 * 24 * 9),
+      ),
+      CardPostponed(
+        id: nextId(),
+        issuedAt: at(20),
+        cardId: 'c1',
+        due: at(60 * 24 * 12),
+      ),
+      CardPostponed(
+        id: nextId(),
+        issuedAt: at(19),
+        cardId: 'c1',
+        due: at(60 * 24 * 30),
+      ),
+      PreferencesChanged(
+        id: nextId(),
+        issuedAt: at(21),
+        preferences: const StudyPreferences(
+          reviewBudget: 30,
+          daysOff: {'2026-09-24'},
+        ),
+      ),
+      PreferencesChanged(
+        id: nextId(),
+        issuedAt: at(20),
+        preferences: const StudyPreferences(reviewBudget: 99),
+      ),
     ];
     await store.sync('a@x.io', push(ops));
     final snap = await store.collection('a@x.io');
