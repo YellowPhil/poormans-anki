@@ -7,6 +7,7 @@ import 'package:shelf_router/shelf_router.dart';
 import 'package:shelf_static/shelf_static.dart';
 
 import 'config.dart';
+import 'mcp/client_metadata.dart';
 import 'mcp/flashcard_tools.dart';
 import 'mcp/mcp_endpoint.dart';
 import 'mcp/oauth_server.dart';
@@ -18,7 +19,11 @@ final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
 /// `/healthz` is public; `/api/*` requires the identity header, which must be
 /// set by a trusted proxy that strips any client-supplied value.
-Handler buildHandler(SyncStore store, Config config) {
+Handler buildHandler(
+  SyncStore store,
+  Config config, {
+  ClientMetadataDocuments? clientDocuments,
+}) {
   final api = Router()
     ..get(
       '/v1/me',
@@ -58,6 +63,7 @@ Handler buildHandler(SyncStore store, Config config) {
     final oauth = OAuthServer(
       signer: TokenSigner(mcpSecret),
       publicUrl: config.publicUrl!,
+      clientDocuments: clientDocuments,
     );
     final mcp = McpEndpoint(
       FlashcardTools(store),

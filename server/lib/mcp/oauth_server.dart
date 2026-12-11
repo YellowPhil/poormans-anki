@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
+import 'client_metadata.dart';
 import 'token_signer.dart';
 
 /// - **Trust split**: `/oauth/authorize` and the personal-token route sit
@@ -16,8 +17,11 @@ class OAuthServer {
   OAuthServer({
     required this.signer,
     required this.publicUrl,
+    ClientMetadataDocuments? clientDocuments,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now,
+       _clientDocuments =
+           clientDocuments ?? ClientMetadataDocuments(clock: clock);
 
   static const scope = 'flashcards';
   static const accessTokenTtl = Duration(hours: 1);
@@ -29,6 +33,7 @@ class OAuthServer {
   final TokenSigner signer;
   final Uri publicUrl;
   final DateTime Function() _clock;
+  final ClientMetadataDocuments _clientDocuments;
   final _redeemedCodeExpiry = <String, int>{};
 
   String get resource => _url('/mcp');
@@ -65,7 +70,7 @@ class OAuthServer {
   Future<Response> authorize(Request request) async {
     final user = request.context['user'] as String;
     return switch (request.method) {
-      'GET' => _consentPage(user, request.url.queryParameters),
+      'GET' => await _consentPage(user, request.url.queryParameters),
       'POST' => _decide(
         user,
         Uri.splitQueryString(await request.readAsString()),
@@ -90,6 +95,7 @@ class OAuthServer {
     'grant_types_supported': ['authorization_code', 'refresh_token'],
     'code_challenge_methods_supported': ['S256'],
     'token_endpoint_auth_methods_supported': ['none'],
+    'client_id_metadata_document_supported': true,
     'scopes_supported': [scope],
   });
 
@@ -109,7 +115,9 @@ class OAuthServer {
     if (redirectUris is! List ||
         redirectUris.isEmpty ||
         redirectUris.length > 10 ||
-        !redirectUris.every((u) => u is String && _isAllowedRedirect(u))) {
+        !redirectUris.every(
+          (u) => u is String && ClientMetadataDocuments.isAllowedRedirect(u),
+        )) {
       return _registrationError(
         'redirect_uris must list https or loopback http URLs',
         code: 'invalid_redirect_uri',
@@ -134,14 +142,32 @@ class OAuthServer {
     }, 201);
   }
 
-  Response _consentPage(String user, Map<String, String> query) {
-    final client = signer.verify(query['client_id'] ?? '', 'client');
+  /// Https client ids are Client ID Metadata Documents; anything else must be
+  /// a client id signed by [_register].
+  Future<OAuthClient?> _client(String clientId) async {
+    if (ClientMetadataDocuments.isDocumentClientId(clientId)) {
+      return _clientDocuments.resolve(clientId);
+    }
+    final registration = signer.verify(clientId, 'client');
+    if (registration == null) return null;
+    return OAuthClient(
+      name: registration['name'] as String,
+      redirectUris: (registration['redirect_uris'] as List).cast<String>(),
+    );
+  }
+
+  Future<Response> _consentPage(String user, Map<String, String> query) async {
+    final OAuthClient? client;
+    try {
+      client = await _client(query['client_id'] ?? '');
+    } on ClientMetadataException catch (e) {
+      return _page('Unknown client', _escape(e.message), 400);
+    }
     final redirectUri = query['redirect_uri'];
     if (client == null) {
       return _page('Unknown client', 'Register the client again.', 400);
     }
-    if (redirectUri == null ||
-        !(client['redirect_uris'] as List).contains(redirectUri)) {
+    if (redirectUri == null || !client.redirectUris.contains(redirectUri)) {
       return _page(
         'Invalid redirect',
         'The redirect URI is not registered for this client.',
@@ -174,11 +200,16 @@ class OAuthServer {
       ttl: _consentTtl,
       now: _clock(),
     );
-    final clientName = _escape(client['name'] as String);
+    final clientName = _escape(client.name);
     final redirectHost = _escape(Uri.parse(redirectUri).host);
+    final origin = switch (client.documentHost) {
+      final host? => 'published by <code>${_escape(host)}</code>, ',
+      null => '',
+    };
     return _page(
-      'Connect ${client['name']}',
-      '<p><b>$clientName</b> (returns to <code>$redirectHost</code>) asks to '
+      'Connect ${client.name}',
+      '<p><b>$clientName</b> (${origin}returns to <code>$redirectHost</code>) '
+          'asks to '
           'read, add, edit and remove the flashcards of '
           '<b>${_escape(user)}</b>.</p>'
           '<form method="post">'
@@ -307,21 +338,6 @@ class OAuthServer {
   String _url(String path) => publicUrl
       .replace(path: '${publicUrl.path.replaceAll(RegExp(r'/$'), '')}$path')
       .toString();
-
-  static bool _isAllowedRedirect(String uri) {
-    final parsed = Uri.tryParse(uri);
-    if (parsed == null || parsed.hasFragment || parsed.host.isEmpty) {
-      return false;
-    }
-    return parsed.scheme == 'https' ||
-        (parsed.scheme == 'http' &&
-            const {
-              'localhost',
-              '127.0.0.1',
-              '::1',
-              '[::1]',
-            }.contains(parsed.host));
-  }
 
   static String _clientDigest(String clientId) => base64Url
       .encode(sha256.convert(utf8.encode(clientId)).bytes)

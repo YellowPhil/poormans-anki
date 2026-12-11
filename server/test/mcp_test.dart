@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:anki_core/anki_core.dart';
 import 'package:anki_server/api.dart';
 import 'package:anki_server/config.dart';
+import 'package:anki_server/mcp/client_metadata.dart';
 import 'package:anki_server/mcp/token_signer.dart';
 import 'package:anki_server/memory_sync_store.dart';
 import 'package:crypto/crypto.dart';
@@ -21,10 +22,24 @@ void main() {
   });
   late MemorySyncStore store;
   late Handler handler;
+  late Map<String, MetadataDocument> publishedDocuments;
+  late List<Uri> fetchedDocuments;
 
   setUp(() {
     store = MemorySyncStore();
-    handler = buildHandler(store, config);
+    publishedDocuments = {};
+    fetchedDocuments = [];
+    handler = buildHandler(
+      store,
+      config,
+      clientDocuments: ClientMetadataDocuments(
+        fetch: (url) async {
+          fetchedDocuments.add(url);
+          return publishedDocuments[url.toString()] ??
+              (status: 404, contentType: 'text/html', body: '', maxAge: null);
+        },
+      ),
+    );
   });
 
   Future<Map<String, dynamic>> json(Response r) async =>
@@ -379,6 +394,152 @@ void main() {
       );
       expect(server['token_endpoint'], '$_publicUrl/oauth/token');
       expect(server['code_challenge_methods_supported'], ['S256']);
+      expect(server['client_id_metadata_document_supported'], isTrue);
+    });
+
+    group('client id metadata documents', () {
+      const documentClientId = 'https://client.example/oauth/client.json';
+
+      void publish(
+        Map<String, Object?> metadata, {
+        String url = documentClientId,
+        int status = 200,
+        String contentType = 'application/json',
+      }) => publishedDocuments[url] = (
+        status: status,
+        contentType: contentType,
+        body: jsonEncode(metadata),
+        maxAge: null,
+      );
+
+      Map<String, Object?> metadata({
+        String clientId = documentClientId,
+        List<String> redirectUris = const [redirectUri],
+      }) => {
+        'client_id': clientId,
+        'client_name': 'Document <i>client</i>',
+        'redirect_uris': redirectUris,
+        'grant_types': ['authorization_code', 'refresh_token'],
+        'token_endpoint_auth_method': 'none',
+      };
+
+      test('authorizes a URL client id and issues tokens for it', () async {
+        publish(metadata());
+        final page = await authorize(documentClientId);
+        expect(page.statusCode, 200);
+        final html = await page.readAsString();
+        expect(html, contains('<title>Connect Document &lt;i&gt;client'));
+        expect(html, contains('published by <code>client.example</code>'));
+
+        final approved = await decide(consentOf(html), 'allow');
+        final code = Uri.parse(approved.headers['location']!)
+            .queryParameters['code']!;
+        final exchange = {
+          'grant_type': 'authorization_code',
+          'code': code,
+          'redirect_uri': redirectUri,
+          'code_verifier': verifier,
+        };
+        expect(
+          (await token({...exchange, 'client_id': await register()}))
+              .statusCode,
+          400,
+        );
+        final issued = await json(
+          await token({...exchange, 'client_id': documentClientId}),
+        );
+        expect(issued['access_token'], isA<String>());
+      });
+
+      test('caches the document between authorizations', () async {
+        publish(metadata());
+        expect((await authorize(documentClientId)).statusCode, 200);
+        expect((await authorize(documentClientId)).statusCode, 200);
+        expect(fetchedDocuments, hasLength(1));
+      });
+
+      test('rejects documents that do not vouch for the request', () async {
+        Future<String> rejection() async {
+          final r = await authorize(documentClientId);
+          expect(r.statusCode, 400);
+          expect(r.headers['location'], isNull);
+          return r.readAsString();
+        }
+
+        expect(await rejection(), contains('HTTP 404'));
+        publish(metadata(clientId: 'https://other.example/client.json'));
+        expect(await rejection(), contains('does not match'));
+      });
+
+      test('rejects unlisted redirects, secrets and non-JSON', () async {
+        for (final (index, document) in [
+          metadata(redirectUris: ['https://elsewhere.example/cb']),
+          {...metadata(), 'token_endpoint_auth_method': 'client_secret_basic'},
+          {...metadata(), 'client_secret': 's'},
+        ].indexed) {
+          final clientId = 'https://client.example/c$index.json';
+          publish({...document, 'client_id': clientId}, url: clientId);
+          expect((await authorize(clientId)).statusCode, 400);
+        }
+        publish(metadata(), contentType: 'text/html');
+        expect((await authorize(documentClientId)).statusCode, 400);
+      });
+
+      test(
+        'rejects client id URLs without a path or with a fragment',
+        () async {
+          for (final clientId in [
+            'https://client.example',
+            'https://client.example/',
+            'https://client.example/c.json#x',
+            'https://user@client.example/c.json',
+            'https://client.example/a/../c.json',
+          ]) {
+            expect(
+              (await authorize(clientId)).statusCode,
+              400,
+              reason: clientId,
+            );
+          }
+          expect(fetchedDocuments, isEmpty);
+        },
+      );
+
+      test('only public addresses are fetched', () async {
+        for (final address in [
+          '10.77.77.1',
+          '127.0.0.1',
+          '172.20.0.5',
+          '192.168.1.1',
+          '169.254.169.254',
+          '100.64.0.1',
+          '0.0.0.0',
+          '::1',
+          '::',
+          'fd00::1',
+          'fe80::1',
+          '::ffff:10.0.0.1',
+        ]) {
+          expect(
+            ClientMetadataDocuments.isPublicAddress(InternetAddress(address)),
+            isFalse,
+            reason: address,
+          );
+        }
+        for (final address in ['8.8.8.8', '2606:4700::1111']) {
+          expect(
+            ClientMetadataDocuments.isPublicAddress(InternetAddress(address)),
+            isTrue,
+            reason: address,
+          );
+        }
+        await expectLater(
+          ClientMetadataDocuments.fetchPublic(
+            Uri.parse('https://localhost/client.json'),
+          ),
+          throwsA(isA<ClientMetadataException>()),
+        );
+      });
     });
 
     test('registration rejects non-https redirects', () async {

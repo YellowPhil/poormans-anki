@@ -89,7 +89,7 @@ Tools: `list_decks`, `list_cards` (filter by deck, text query or due, paginated)
 
 Authentication is bearer tokens only; `/mcp` ignores the `Remote-Email` header. Two ways to get one:
 
-- **OAuth** (claude.ai connectors and other clients that discover auth): add `PUBLIC_URL/mcp` as a remote server. The client registers itself, the browser opens `/oauth/authorize` behind the identity proxy, you approve, and the client receives a one-hour access token plus a 30-day refresh token.
+- **OAuth** (claude.ai connectors and other clients that discover auth): add `PUBLIC_URL/mcp` as a remote server. The client identifies itself either with an https Client ID Metadata Document URL (fetched only from public addresses, cached up to an hour) or by registering at `/oauth/register`; the browser opens `/oauth/authorize` behind the identity proxy, you approve, and the client receives a one-hour access token plus a 30-day refresh token.
 - **Personal token** (Claude Code, Cursor, scripts): open `PUBLIC_URL/api/mcp/token` in a browser signed in through the proxy and copy `token`. Then, for example:
 
   ```sh
