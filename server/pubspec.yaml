@@ -9,11 +9,13 @@ environment:
 dependencies:
   anki_core:
     path: ../packages/anki_core
+  crypto: ^3.0.8
   logging: ^1.3.0
   postgres: ^3.4.0
   shelf: ^1.4.2
   shelf_router: ^1.1.4
   shelf_static: ^1.1.3
+  uuid: ^4.7.0
 
 dev_dependencies:
   fsrs: ^2.0.1
