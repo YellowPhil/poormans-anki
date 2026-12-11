@@ -1,5 +1,6 @@
 import 'package:anki_core/anki_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/navigation.dart';
@@ -18,8 +19,8 @@ import 'rating_bar.dart';
 import 'review_queue.dart';
 import 'session_done.dart';
 
-/// Phone review: the lower half of the card reveals the answer, ratings sit
-/// at the card's bottom edge with Good widest. [deckId] null reviews every
+/// Phone review: the card is as tall as its text and rests above the
+/// screen's centre, ratings follow the answer. [deckId] null reviews every
 /// deck.
 class MobileReview extends ConsumerStatefulWidget {
   const MobileReview({super.key, this.deckId});
@@ -95,7 +96,6 @@ class _MobileReviewState extends ConsumerState<MobileReview> {
     }
     final queue = ref.watch(reviewQueueProvider(widget.deckId));
     final pending = ref.watch(reviewSessionProvider.select((s) => s.pending));
-    final now = ref.watch(nowProvider);
     final card = queue.current;
     final deckNames = {
       for (final d in decks.value ?? const <Deck>[]) d.id: d.name,
@@ -142,38 +142,106 @@ class _MobileReviewState extends ConsumerState<MobileReview> {
           child: card == null
               ? const SessionDone(compact: true)
               : Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-                  child: _CardSheet(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: _CardPlacement(
                     key: ValueKey(card.id),
-                    card: card,
                     revealed: _isRevealed(card),
-                    intervals: nextIntervals(card, now),
-                    onReveal: () => setState(() => _revealedCardId = card.id),
-                    onRate: (rating) => _rate(card, rating),
-                    onActions: () =>
-                        _showActions(card, deckNames[card.deckId] ?? ''),
+                    child: _CardSheet(
+                      card: card,
+                      revealed: _isRevealed(card),
+                      onReveal: () => setState(() => _revealedCardId = card.id),
+                      onRate: (rating) => _rate(card, rating),
+                      onActions: () =>
+                          _showActions(card, deckNames[card.deckId] ?? ''),
+                    ),
                   ),
                 ),
         ),
         if (card != null || pending != null)
-          _Footer(
-            status: pending == null
-                ? '${queue.due.length} left'
-                : pendingMessage(pending, now),
-            onUndo: pending == null ? null : _undo,
-            onEdit: card == null ? null : () => showCardEditor(context, card),
+          _SessionLine(
+            undoneRating: pending?.rating,
+            onUndo: _undo,
+            cardsLeft: card == null ? null : queue.due.length,
           ),
       ],
     );
   }
 }
 
+const _upperShare = 0.3;
+
+/// Rests the card above the centre: [_upperShare] of the free height goes
+/// above it. The top edge found for the front is held once the answer shows,
+/// unless the grown card would no longer fit.
+class _CardPlacement extends SingleChildRenderObjectWidget {
+  const _CardPlacement({super.key, required this.revealed, super.child});
+
+  final bool revealed;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderCardPlacement(isRevealed: revealed);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCardPlacement renderObject,
+  ) {
+    if (renderObject.isRevealed == revealed) return;
+    renderObject
+      ..isRevealed = revealed
+      ..markNeedsLayout();
+  }
+}
+
+class _RenderCardPlacement extends RenderShiftedBox {
+  _RenderCardPlacement({required this.isRevealed}) : super(null);
+
+  /// The caller marks layout dirty after changing it.
+  bool isRevealed;
+  double? _frontTop;
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+    final card = child;
+    if (card == null) return;
+    card.layout(
+      BoxConstraints(
+        minWidth: size.width,
+        maxWidth: size.width,
+        maxHeight: size.height,
+      ),
+      parentUsesSize: true,
+    );
+    final freeHeight = size.height - card.size.height;
+    final heldTop = _frontTop;
+    final top = isRevealed && heldTop != null && heldTop <= freeHeight
+        ? heldTop
+        : freeHeight * _upperShare;
+    if (!isRevealed) _frontTop = top;
+    (card.parentData! as BoxParentData).offset = Offset(0, top);
+  }
+}
+
+double _frontFontSize(String front) => switch (front.length) {
+  <= 24 => 44,
+  <= 80 => 32,
+  _ => 28,
+};
+
+double _backFontSize(String back) => switch (back.length) {
+  <= 24 => 34,
+  <= 80 => 28,
+  _ => 20,
+};
+
+const _scrollFadeHeight = 24.0;
+
 class _CardSheet extends StatelessWidget {
   const _CardSheet({
-    super.key,
     required this.card,
     required this.revealed,
-    required this.intervals,
     required this.onReveal,
     required this.onRate,
     required this.onActions,
@@ -181,7 +249,6 @@ class _CardSheet extends StatelessWidget {
 
   final Flashcard card;
   final bool revealed;
-  final Map<Rating, Duration> intervals;
   final VoidCallback onReveal;
   final ValueChanged<Rating> onRate;
   final VoidCallback onActions;
@@ -189,6 +256,8 @@ class _CardSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final frontFontSize = _frontFontSize(card.front);
+    final backFontSize = _backFontSize(card.back);
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -197,6 +266,7 @@ class _CardSheet extends StatelessWidget {
         border: Border.all(color: t.border),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
@@ -216,167 +286,131 @@ class _CardSheet extends StatelessWidget {
               ],
             ),
           ),
-          Expanded(
-            child: GestureDetector(
-              key: const Key('review-card'),
-              behavior: HitTestBehavior.opaque,
-              onTap: onReveal,
-              child: _Side(
-                markdown: card.front,
-                padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
-                style: TextStyle(
-                  fontSize: 38,
-                  letterSpacing: t.tracking(-0.8),
-                  height: 1.2,
-                  color: t.text,
+          Flexible(
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (bounds) => LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: const [Colors.white, Colors.white, Colors.transparent],
+                stops: [
+                  0,
+                  bounds.height <= _scrollFadeHeight
+                      ? 0
+                      : 1 - _scrollFadeHeight / bounds.height,
+                  1,
+                ],
+              ).createShader(bounds),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  28,
+                  4,
+                  28,
+                  _scrollFadeHeight,
+                ),
+                child: GestureDetector(
+                  key: const Key('review-card'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onReveal,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      CardFace(
+                        card.front,
+                        selectable: false,
+                        style: TextStyle(
+                          fontSize: frontFontSize,
+                          letterSpacing: t.tracking(-frontFontSize / 48),
+                          height: 1.2,
+                          color: t.text,
+                        ),
+                      ),
+                      if (revealed && card.back.isNotEmpty) ...[
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 18),
+                          child: DashedDivider(),
+                        ),
+                        RiseIn(
+                          child: CardFace(
+                            card.back,
+                            selectable: false,
+                            style: TextStyle(
+                              fontSize: backFontSize,
+                              letterSpacing: t.tracking(-backFontSize / 60),
+                              height: backFontSize > 24 ? 1.25 : 1.45,
+                              color: t.text,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-          if (card.back.isNotEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: DashedDivider(),
-            ),
-          if (!revealed)
-            Expanded(
-              child: Pressable(
-                key: const Key('show-answer'),
-                onTap: onReveal,
-                radius: 0,
-                ringOffset: -2,
-                builder: (context, state) => Container(
-                  color: state.pressed ? t.hover : t.sunk,
-                  alignment: Alignment.center,
-                  child: Text(
-                    'Tap to reveal',
-                    style: TextStyle(fontSize: 15, color: t.muted),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: revealed
+                ? RatingButtons(onRate: onRate)
+                : AppButton(
+                    key: const Key('show-answer'),
+                    label: 'Show answer',
+                    onPressed: onReveal,
+                    height: 52,
+                    radius: 12,
+                    fontSize: 15,
+                    expand: true,
                   ),
-                ),
-              ),
-            )
-          else ...[
-            if (card.back.isNotEmpty)
-              Expanded(
-                child: RiseIn(
-                  child: _Side(
-                    markdown: card.back,
-                    padding: const EdgeInsets.symmetric(horizontal: 28),
-                    style: TextStyle(
-                      fontSize: 30,
-                      letterSpacing: t.tracking(-0.5),
-                      height: 1.25,
-                      color: t.text,
-                    ),
-                  ),
-                ),
-              ),
-            RatingBar(
-              intervals: intervals,
-              onRate: onRate,
-              height: 76,
-              showKeys: false,
-              goodFlex: 16,
-              labelSize: 16,
-            ),
-          ],
+          ),
         ],
       ),
     );
   }
 }
 
-/// Vertically centred card side that scrolls when the text outgrows it.
-class _Side extends StatelessWidget {
-  const _Side({
-    required this.markdown,
-    required this.padding,
-    required this.style,
-  });
-
-  final String markdown;
-  final EdgeInsets padding;
-  final TextStyle style;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      padding: padding,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          minHeight: (constraints.maxHeight - padding.vertical).clamp(
-            0,
-            double.infinity,
-          ),
-        ),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: CardFace(markdown, style: style, selectable: false),
-        ),
-      ),
-    ),
-  );
-}
-
-class _Footer extends StatelessWidget {
-  const _Footer({
-    required this.status,
+class _SessionLine extends StatelessWidget {
+  const _SessionLine({
+    required this.undoneRating,
     required this.onUndo,
-    required this.onEdit,
+    required this.cardsLeft,
   });
 
-  final String status;
-  final VoidCallback? onUndo;
-  final VoidCallback? onEdit;
+  /// Null once the last rating is saved and can no longer be undone.
+  final Rating? undoneRating;
+  final VoidCallback onUndo;
+  final int? cardsLeft;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final undoneRating = this.undoneRating;
+    final cardsLeft = this.cardsLeft;
     return SizedBox(
       height: 48,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.only(left: 16, right: 28),
         child: Row(
           children: [
-            SizedBox(
-              width: 96,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: AppButton(
-                  key: const Key('review-undo'),
-                  label: 'Undo',
-                  icon: AppIcons.undo,
-                  kind: ButtonKind.text,
-                  height: 44,
-                  fontSize: 13,
-                  onPressed: onUndo,
-                ),
+            if (undoneRating != null)
+              AppButton(
+                key: const Key('review-undo'),
+                label: 'Undo ${ratingLabel(undoneRating)}',
+                icon: AppIcons.undo,
+                kind: ButtonKind.text,
+                height: 44,
+                fontSize: 13,
+                onPressed: onUndo,
               ),
-            ),
-            Expanded(
-              child: Semantics(
+            const Spacer(),
+            if (cardsLeft != null)
+              Semantics(
                 liveRegion: true,
                 child: Text(
-                  status,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
+                  '$cardsLeft left',
                   style: TextStyle(fontSize: 13, color: t.muted),
                 ),
               ),
-            ),
-            SizedBox(
-              width: 96,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: AppButton(
-                  label: 'Edit',
-                  kind: ButtonKind.text,
-                  height: 44,
-                  fontSize: 13,
-                  onPressed: onEdit,
-                ),
-              ),
-            ),
           ],
         ),
       ),

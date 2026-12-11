@@ -49,7 +49,7 @@ void main() {
     expect(find.text('1 / 2'), findsOneWidget);
     expect(find.text('pouvoir'), findsOneWidget);
     expect(find.text('to be able'), findsNothing);
-    expect(find.textContaining('Easy · returns in'), findsOneWidget);
+    expect(find.text('Undo Easy'), findsOneWidget);
 
     await commitRatings(tester);
     expect(await persistedRatings(store), [Rating.easy]);

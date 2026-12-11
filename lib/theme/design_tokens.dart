@@ -26,6 +26,7 @@ class DesignTokens extends ThemeExtension<DesignTokens> {
     required this.text,
     required this.muted,
     required this.warm,
+    required this.caution,
     required this.danger,
     required this.cool,
     required this.ok,
@@ -46,6 +47,9 @@ class DesignTokens extends ThemeExtension<DesignTokens> {
   final Color text;
   final Color muted;
   final Color warm;
+
+  /// Amber even where [warm] is not, as in the green-accented Lichen.
+  final Color caution;
   final Color danger;
   final Color cool;
   final Color ok;
@@ -105,6 +109,7 @@ class DesignTokens extends ThemeExtension<DesignTokens> {
     Color? text,
     Color? muted,
     Color? warm,
+    Color? caution,
     Color? danger,
     Color? cool,
     Color? ok,
@@ -124,6 +129,7 @@ class DesignTokens extends ThemeExtension<DesignTokens> {
     text: text ?? this.text,
     muted: muted ?? this.muted,
     warm: warm ?? this.warm,
+    caution: caution ?? this.caution,
     danger: danger ?? this.danger,
     cool: cool ?? this.cool,
     ok: ok ?? this.ok,
@@ -150,6 +156,7 @@ class DesignTokens extends ThemeExtension<DesignTokens> {
       text: mix(text, other.text),
       muted: mix(muted, other.muted),
       warm: mix(warm, other.warm),
+      caution: mix(caution, other.caution),
       danger: mix(danger, other.danger),
       cool: mix(cool, other.cool),
       ok: mix(ok, other.ok),

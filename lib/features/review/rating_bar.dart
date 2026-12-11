@@ -8,27 +8,81 @@ import '../../widgets/motion.dart';
 import '../../widgets/pressable.dart';
 import 'review_queue.dart';
 
-/// Four neutral targets separated by hairlines; colour never encodes the
-/// rating. [goodFlex] widens Good on phones.
+Color ratingColor(DesignTokens t, Rating rating) => switch (rating) {
+  Rating.again => t.danger,
+  Rating.hard => t.caution,
+  Rating.good => t.ok,
+  Rating.easy => t.cool,
+};
+
+/// Four separate outlined buttons for phones, each in its rating's colour,
+/// Good widest.
+class RatingButtons extends StatelessWidget {
+  const RatingButtons({super.key, required this.onRate});
+
+  final ValueChanged<Rating> onRate;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Row(
+      children: [
+        for (final (i, rating) in Rating.values.indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            flex: rating == Rating.good ? 16 : 10,
+            child: Pressable(
+              key: Key('rate-${rating.name}'),
+              onTap: () => onRate(rating),
+              radius: t.radius(12),
+              semanticLabel: ratingLabel(rating),
+              builder: (context, state) {
+                final color = ratingColor(t, rating);
+                return AnimatedContainer(
+                  duration: context.motion(120),
+                  height: 52,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: color.withValues(
+                      alpha: state.pressed
+                          ? 0.18
+                          : state.hovered
+                          ? 0.08
+                          : 0,
+                    ),
+                    borderRadius: t.corners(12),
+                    border: Border.all(color: color.withValues(alpha: 0.38)),
+                  ),
+                  child: ExcludeSemantics(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        ratingLabel(rating),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Four targets separated by hairlines for the desktop card; only the label
+/// carries the rating's colour.
 class RatingBar extends StatelessWidget {
-  const RatingBar({
-    super.key,
-    required this.intervals,
-    required this.onRate,
-    this.height = 64,
-    this.showKeys = true,
-    this.goodFlex = 10,
-    this.labelSize = 14,
-  });
+  const RatingBar({super.key, required this.intervals, required this.onRate});
 
   final Map<Rating, Duration> intervals;
   final ValueChanged<Rating> onRate;
-  final double height;
-  final bool showKeys;
-
-  /// Relative to 10 for the other three ratings.
-  final int goodFlex;
-  final double labelSize;
 
   @override
   Widget build(BuildContext context) {
@@ -43,14 +97,11 @@ class RatingBar extends StatelessWidget {
           for (final (i, rating) in Rating.values.indexed) ...[
             if (i > 0) const SizedBox(width: 1),
             Expanded(
-              flex: rating == Rating.good ? goodFlex : 10,
               child: _RatingTarget(
                 key: Key('rate-${rating.name}'),
                 rating: rating,
-                keyLabel: showKeys ? '${i + 1}' : null,
+                keyLabel: '${i + 1}',
                 interval: intervals[rating],
-                height: height,
-                labelSize: labelSize,
                 onTap: () => onRate(rating),
               ),
             ),
@@ -67,16 +118,12 @@ class _RatingTarget extends StatelessWidget {
     required this.rating,
     required this.keyLabel,
     required this.interval,
-    required this.height,
-    required this.labelSize,
     required this.onTap,
   });
 
   final Rating rating;
-  final String? keyLabel;
+  final String keyLabel;
   final Duration? interval;
-  final double height;
-  final double labelSize;
   final VoidCallback onTap;
 
   @override
@@ -92,7 +139,7 @@ class _RatingTarget extends StatelessWidget {
           : '$label, returns in ${intervalLabel(interval!)}',
       builder: (context, state) => AnimatedContainer(
         duration: context.motion(120),
-        constraints: BoxConstraints(minHeight: height),
+        constraints: const BoxConstraints(minHeight: 64),
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
         color: state.pressed
             ? t.raised
@@ -111,15 +158,13 @@ class _RatingTarget extends StatelessWidget {
                     Text(
                       label,
                       style: TextStyle(
-                        fontSize: labelSize,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: t.text,
+                        color: ratingColor(t, rating),
                       ),
                     ),
-                    if (keyLabel != null) ...[
-                      const SizedBox(width: 7),
-                      KeyCap(keyLabel!),
-                    ],
+                    const SizedBox(width: 7),
+                    KeyCap(keyLabel),
                   ],
                 ),
               ),
