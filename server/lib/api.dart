@@ -52,8 +52,8 @@ Handler buildHandler(SyncStore store, Config config) {
     final index = createStaticHandler(webRoot, defaultDocument: 'index.html');
     handler = Cascade()
         .add(root.call)
-        .add(static)
-        .add((r) => index(r.change(path: r.url.path)))
+        .add(_revalidate(static))
+        .add(_revalidate((r) => index(r.change(path: r.url.path))))
         .handler;
   }
   return const Pipeline()
@@ -92,6 +92,15 @@ Middleware _errors() =>
         return _json({'error': 'internal error'}, 500);
       }
     };
+
+/// Flutter web assets have unhashed names, so caches (browser, Cloudflare)
+/// must revalidate them or they keep serving the previous build.
+Handler _revalidate(Handler inner) => (request) async {
+  final response = await inner(request);
+  return response.statusCode == 404
+      ? response
+      : response.change(headers: {'cache-control': 'no-cache'});
+};
 
 Middleware _logging() =>
     (inner) => (request) async {

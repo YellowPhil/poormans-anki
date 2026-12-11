@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:anki_core/anki_core.dart';
 import 'package:anki_server/api.dart';
@@ -138,5 +139,23 @@ void main() {
       req('POST', '/api/v2/sync', user: 'a@x.io', body: {'pad': 'x' * 8192}),
     );
     expect(big.statusCode, 413);
+  });
+
+  test('web assets are served with revalidation required', () async {
+    final root = Directory.systemTemp.createTempSync('web');
+    addTearDown(() => root.deleteSync(recursive: true));
+    File('${root.path}/index.html').writeAsStringSync('<html></html>');
+    File('${root.path}/main.dart.js').writeAsStringSync('main();');
+    final web = buildHandler(store, Config.fromEnv({'WEB_ROOT': root.path}));
+
+    for (final path in ['/', '/main.dart.js']) {
+      final r = await web(req('GET', path));
+      expect(r.statusCode, 200, reason: path);
+      expect(r.headers['cache-control'], 'no-cache', reason: path);
+    }
+    expect(
+      (await web(req('GET', '/healthz'))).headers['cache-control'],
+      isNull,
+    );
   });
 }
