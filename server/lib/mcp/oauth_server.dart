@@ -2,11 +2,14 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
 import 'client_metadata.dart';
 import 'token_signer.dart';
+
+final _log = Logger('oauth');
 
 /// - **Trust split**: `/oauth/authorize` and the personal-token route sit
 ///   behind the identity proxy; metadata, registration, token and `/mcp`
@@ -96,6 +99,7 @@ class OAuthServer {
     'code_challenge_methods_supported': ['S256'],
     'token_endpoint_auth_methods_supported': ['none'],
     'client_id_metadata_document_supported': true,
+    'authorization_response_iss_parameter_supported': true,
     'scopes_supported': [scope],
   });
 
@@ -161,13 +165,15 @@ class OAuthServer {
     try {
       client = await _client(query['client_id'] ?? '');
     } on ClientMetadataException catch (e) {
+      _log.warning('refused client ${query['client_id']}: ${e.message}');
       return _page('Unknown client', _escape(e.message), 400);
     }
     final redirectUri = query['redirect_uri'];
     if (client == null) {
       return _page('Unknown client', 'Register the client again.', 400);
     }
-    if (redirectUri == null || !client.redirectUris.contains(redirectUri)) {
+    if (redirectUri == null ||
+        !client.redirectUris.any((r) => _redirectMatches(r, redirectUri))) {
       return _page(
         'Invalid redirect',
         'The redirect URI is not registered for this client.',
@@ -338,6 +344,21 @@ class OAuthServer {
   String _url(String path) => publicUrl
       .replace(path: '${publicUrl.path.replaceAll(RegExp(r'/$'), '')}$path')
       .toString();
+
+  /// Exact match, except that a loopback http redirect may use any port
+  /// (RFC 8252 §7.3), since native clients bind an ephemeral one.
+  static bool _redirectMatches(String registered, String requested) {
+    if (registered == requested) return true;
+    final r = Uri.tryParse(registered);
+    final q = Uri.tryParse(requested);
+    if (r == null || q == null) return false;
+    return r.scheme == 'http' &&
+        q.scheme == 'http' &&
+        const {'localhost', '127.0.0.1', '::1'}.contains(r.host) &&
+        r.host == q.host &&
+        r.path == q.path &&
+        r.query == q.query;
+  }
 
   static String _clientDigest(String clientId) => base64Url
       .encode(sha256.convert(utf8.encode(clientId)).bytes)

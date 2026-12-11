@@ -451,6 +451,93 @@ void main() {
         expect(issued['access_token'], isA<String>());
       });
 
+      test('loopback redirects match on any port', () async {
+        publish(metadata(redirectUris: ['http://localhost/callback']));
+        Future<Response> authorizeAt(String redirect) async => handler(
+          Request(
+            'GET',
+            Uri.parse('$_publicUrl/oauth/authorize').replace(
+              queryParameters: {
+                'response_type': 'code',
+                'client_id': documentClientId,
+                'redirect_uri': redirect,
+                'code_challenge': challenge,
+                'code_challenge_method': 'S256',
+              },
+            ),
+            headers: {'Remote-Email': _user},
+          ),
+        );
+        expect(
+          (await authorizeAt('http://localhost:53682/callback')).statusCode,
+          200,
+        );
+        expect(
+          (await authorizeAt('http://localhost:53682/other')).statusCode,
+          400,
+        );
+        expect(
+          (await authorizeAt('http://127.0.0.1:53682/callback')).statusCode,
+          400,
+        );
+      });
+
+      test('accepts the published Claude and ChatGPT documents', () async {
+        const claude = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+        publish({
+          'client_id': claude,
+          'client_name': 'Claude',
+          'client_uri': 'https://claude.ai',
+          'redirect_uris': [redirectUri],
+          'grant_types': [
+            'authorization_code',
+            'refresh_token',
+            'urn:ietf:params:oauth:grant-type:jwt-bearer',
+          ],
+          'response_types': ['code'],
+          'token_endpoint_auth_method': 'none',
+        }, url: claude);
+        expect((await authorize(claude)).statusCode, 200);
+
+        const chatGpt = 'https://chatgpt.com/oauth/client.json';
+        Map<String, Object?> chatGptDocument(List<String> methods) => {
+          'client_id': chatGpt,
+          'client_name': 'ChatGPT',
+          'redirect_uris': [redirectUri],
+          'grant_types': ['authorization_code', 'refresh_token'],
+          'response_types': ['code'],
+          'token_endpoint_auth_method': 'private_key_jwt',
+          'token_endpoint_auth_methods_supported': methods,
+          'token_endpoint_auth_signing_alg': 'RS256',
+          'jwks_uri': 'https://chatgpt.com/oauth/jwks.json',
+        };
+        publish(chatGptDocument(['none', 'private_key_jwt']), url: chatGpt);
+        final page = await authorize(chatGpt);
+        expect(page.statusCode, 200);
+        final approved = await decide(
+          consentOf(await page.readAsString()),
+          'allow',
+        );
+        final issued = await json(
+          await token({
+            'grant_type': 'authorization_code',
+            'code': Uri.parse(approved.headers['location']!)
+                .queryParameters['code']!,
+            'client_id': chatGpt,
+            'redirect_uri': redirectUri,
+            'code_verifier': verifier,
+          }),
+        );
+        expect(issued['access_token'], isA<String>());
+
+        const signedOnly = 'https://chatgpt.com/oauth/signed/client.json';
+        publish({
+          ...chatGptDocument(['private_key_jwt']),
+          'client_id': signedOnly,
+        }, url: signedOnly);
+        expect((await authorize(signedOnly)).statusCode, 400);
+      });
+
       test('caches the document between authorizations', () async {
         publish(metadata());
         expect((await authorize(documentClientId)).statusCode, 200);

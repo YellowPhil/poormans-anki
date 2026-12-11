@@ -139,7 +139,7 @@ class ClientMetadataDocuments {
     }
     if (metadata.containsKey('client_secret') ||
         metadata.containsKey('client_secret_expires_at') ||
-        (metadata['token_endpoint_auth_method'] ?? 'none') != 'none') {
+        !_acceptsPublicAuth(metadata)) {
       throw const ClientMetadataException(
         'only public clients (token_endpoint_auth_method none) are supported',
       );
@@ -162,6 +162,16 @@ class ClientMetadataDocuments {
       documentHost: url.host,
     );
   }
+
+  /// Clients such as ChatGPT prefer `private_key_jwt` in the singular field
+  /// but list `none` in the plural one and pick from the intersection with
+  /// the server's methods, which here is only `none`.
+  static bool _acceptsPublicAuth(Map<String, dynamic> metadata) =>
+      (metadata['token_endpoint_auth_method'] ?? 'none') == 'none' ||
+      switch (metadata['token_endpoint_auth_methods_supported']) {
+        final List<dynamic> methods => methods.contains('none'),
+        _ => false,
+      };
 
   static bool isAllowedRedirect(String uri) {
     final parsed = Uri.tryParse(uri);
