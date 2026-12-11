@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/navigation.dart';
 import '../../state/providers.dart';
+import '../../sync/account.dart';
 import '../../sync/sync_service.dart';
 import '../../theme/app_theme.dart';
 import '../add/new_deck_dialog.dart';
@@ -107,6 +108,7 @@ class Sidebar extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
           const _SyncItem(),
+          const _SignOutItem(),
         ],
       ),
     );
@@ -243,6 +245,66 @@ class _SyncItem extends ConsumerWidget {
       onTap: () => showDialog<void>(
         context: context,
         builder: (_) => const SyncSettingsDialog(),
+      ),
+    );
+  }
+}
+
+class _SignOutItem extends ConsumerWidget {
+  const _SignOutItem();
+
+  /// Syncs first; unsynced edits are deleted with the local copy, so losing
+  /// them needs confirmation.
+  Future<void> _signOut(
+    BuildContext context,
+    WidgetRef ref,
+    String logoutUrl,
+  ) async {
+    await ref.read(syncServiceProvider.notifier).syncNow();
+    final unsynced = (await ref.read(collectionStoreProvider.future))
+        .pendingCount;
+    if (unsynced > 0) {
+      if (!context.mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Sign out without syncing?'),
+          content: Text(
+            '$unsynced ${unsynced == 1 ? 'change has' : 'changes have'} not '
+            'reached the server. Signing out deletes '
+            '${unsynced == 1 ? 'it' : 'them'} from this browser.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              key: const Key('sign-out-confirm'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Sign out'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    ref.read(endBrowserSessionProvider)(logoutUrl);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountProvider).value;
+    final logoutUrl = account?.logoutUrl;
+    if (account == null || logoutUrl == null) return const SizedBox.shrink();
+    return Tooltip(
+      message: account.email,
+      child: NavItem(
+        key: const Key('sidebar-sign-out'),
+        icon: Icons.logout_rounded,
+        label: 'Sign out',
+        muted: true,
+        onTap: () => _signOut(context, ref, logoutUrl),
       ),
     );
   }
