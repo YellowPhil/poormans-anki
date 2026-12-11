@@ -8,6 +8,7 @@ class Config {
     required this.maxBodyBytes,
     this.mcpSecret,
     this.publicUrl,
+    this.logoutUrl,
     this.tlsCertificatePath,
     this.tlsPrivateKeyPath,
   });
@@ -47,6 +48,10 @@ class Config {
       maxBodyBytes: int.parse(env['MAX_BODY_BYTES'] ?? '${32 * 1024 * 1024}'),
       mcpSecret: mcpSecret,
       publicUrl: publicUrl,
+      logoutUrl: switch (env['LOGOUT_URL']) {
+        null || '' => null,
+        final url => url,
+      },
       tlsCertificatePath: tlsCertificatePath,
       tlsPrivateKeyPath: tlsPrivateKeyPath,
     );
@@ -62,6 +67,9 @@ class Config {
   /// Enables `/mcp` and OAuth; signs every token, so rotating it revokes all.
   final String? mcpSecret;
   final Uri? publicUrl;
+
+  /// The identity proxy's sign-out page, offered by the web app.
+  final String? logoutUrl;
   final String? tlsCertificatePath;
   final String? tlsPrivateKeyPath;
 }

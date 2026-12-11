@@ -20,7 +20,10 @@ final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 /// set by a trusted proxy that strips any client-supplied value.
 Handler buildHandler(SyncStore store, Config config) {
   final api = Router()
-    ..get('/v1/me', (Request r) => _json({'email': _user(r)}))
+    ..get(
+      '/v1/me',
+      (Request r) => _json({'email': _user(r), 'logoutUrl': ?config.logoutUrl}),
+    )
     ..all(
       '/v1/sync',
       (Request r) =>

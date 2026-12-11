@@ -64,6 +64,7 @@ Environment:
 | `LOG_LEVEL` | `INFO` | `logging` level name |
 | `MCP_SECRET` | unset | ≥32 random characters; enables `/mcp` and OAuth and signs every token. Rotating it revokes all tokens |
 | `PUBLIC_URL` | unset | External base URL, e.g. `https://anki.example.com`; required with `MCP_SECRET`, must be https outside localhost |
+| `LOGOUT_URL` | unset | Identity proxy sign-out page, e.g. `https://tinyauth.example.com/logout`; enables **Sign out** in the web app, which clears the browser's local copy first |
 | `TLS_CERT`, `TLS_KEY` | unset | PEM certificate chain and key; serve HTTPS directly instead of behind a TLS-terminating proxy |
 
 Run locally without Postgres:

@@ -49,6 +49,18 @@ void main() {
     expect(await json(ok), {'email': 'me@x.io'});
   });
 
+  test('me carries the proxy logout URL when configured', () async {
+    final withLogout = buildHandler(
+      store,
+      Config.fromEnv(const {'LOGOUT_URL': 'https://auth.example/logout'}),
+    );
+    final r = await withLogout(req('GET', '/api/v1/me', user: 'me@x.io'));
+    expect(await json(r), {
+      'email': 'me@x.io',
+      'logoutUrl': 'https://auth.example/logout',
+    });
+  });
+
   test('push, pull and snapshot through the HTTP layer', () async {
     final ops = [deckCreated('d1'), cardAdded('c1', 'd1'), reviewed('c1', 5)];
     final r = await handler(
