@@ -46,6 +46,9 @@ Sync is configured from the **Sync** item at the bottom of the sidebar (server U
 | `GET /api/v1/me` | Echo the identity the proxy supplied |
 | `POST /api/v2/sync` | Push up to 500 ops after `since`; returns `head`, `acked` op ids and up to 2000 ops after `since` (`more` when truncated). `410 {floor}` when `since` was compacted |
 | `GET /api/v2/collection` | The whole collection at `seq` |
+| `GET /api/mcp/token` | Mint a one-year personal MCP bearer token (when MCP is enabled) |
+| `POST /mcp` | MCP endpoint, bearer token required (see below) |
+| `/oauth/*`, `/.well-known/oauth-*` | OAuth 2.1 for MCP clients |
 | `/api/v1/sync` | `410`: retired protocol |
 
 Environment:
@@ -59,6 +62,9 @@ Environment:
 | `CORS_ORIGIN` | unset | Allow a separate web origin; unnecessary when `WEB_ROOT` serves the app |
 | `MAX_BODY_BYTES` | 32 MiB | Request body limit |
 | `LOG_LEVEL` | `INFO` | `logging` level name |
+| `MCP_SECRET` | unset | ≥32 random characters; enables `/mcp` and OAuth and signs every token. Rotating it revokes all tokens |
+| `PUBLIC_URL` | unset | External base URL, e.g. `https://anki.example.com`; required with `MCP_SECRET`, must be https outside localhost |
+| `TLS_CERT`, `TLS_KEY` | unset | PEM certificate chain and key; serve HTTPS directly instead of behind a TLS-terminating proxy |
 
 Run locally without Postgres:
 
@@ -73,6 +79,26 @@ Tests (the Postgres contract test runs when `TEST_DATABASE_URL` is set; the app'
 cd server
 TEST_DATABASE_URL=postgres://postgres:pw@localhost:5432/anki?sslmode=disable dart test
 ```
+
+## MCP
+
+With `MCP_SECRET` and `PUBLIC_URL` set, `POST /mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io) over Streamable HTTP, so an LLM can read and edit the collection. Its writes are ordinary sync ops; the apps pick them up on their next sync.
+
+Tools: `list_decks`, `list_cards` (filter by deck, text query or due, paginated), `get_card` (with review history), `get_study_overview`, `create_deck` (returns the existing deck on a name match), `rename_deck`, `add_cards` (up to 100 per call, skips duplicate fronts), `edit_card`, `remove_card`, `delete_deck`.
+
+Authentication is bearer tokens only; `/mcp` ignores the `Remote-Email` header. Two ways to get one:
+
+- **OAuth** (claude.ai connectors and other clients that discover auth): add `PUBLIC_URL/mcp` as a remote server. The client registers itself, the browser opens `/oauth/authorize` behind the identity proxy, you approve, and the client receives a one-hour access token plus a 30-day refresh token.
+- **Personal token** (Claude Code, Cursor, scripts): open `PUBLIC_URL/api/mcp/token` in a browser signed in through the proxy and copy `token`. Then, for example:
+
+  ```sh
+  claude mcp add --transport http anki https://anki.example.com/mcp \
+    --header "Authorization: Bearer <token>"
+  ```
+
+Proxy routing: `/oauth/authorize` and `/api/*` stay behind login. `/mcp`, `/oauth/token`, `/oauth/register` and `/.well-known/oauth-*` must bypass it (e.g. oauth2-proxy `--skip-auth-route`, a Cloudflare Access bypass policy), since MCP clients cannot complete a browser login on those calls.
+
+Tokens are stateless HMAC signatures: no table, no per-token revocation. Rotate `MCP_SECRET` to revoke everything.
 
 ## Deploy
 

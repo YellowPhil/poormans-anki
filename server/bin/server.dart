@@ -32,14 +32,24 @@ Future<void> main() async {
     '${config.webRoot == null ? '' : ', serving web from ${config.webRoot}'}',
   );
 
+  final tlsCertificatePath = config.tlsCertificatePath;
+  final tlsPrivateKeyPath = config.tlsPrivateKeyPath;
   final server = await shelf_io.serve(
     buildHandler(store, config),
     InternetAddress.anyIPv4,
     config.port,
     poweredByHeader: null,
+    securityContext: tlsCertificatePath == null || tlsPrivateKeyPath == null
+        ? null
+        : (SecurityContext()
+            ..useCertificateChain(tlsCertificatePath)
+            ..usePrivateKey(tlsPrivateKeyPath)),
   );
   server.autoCompress = true;
-  log.info('listening on :${server.port}');
+  log.info(
+    'listening on ${tlsCertificatePath == null ? 'http' : 'https'}://:${server.port}'
+    '${config.mcpSecret == null ? '' : ', MCP at ${config.publicUrl}/mcp'}',
+  );
 
   Future<void> shutdown(ProcessSignal signal) async {
     log.info('received $signal, shutting down');

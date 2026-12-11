@@ -23,6 +23,8 @@ services:
       PORT: "8080"
       WEB_ROOT: /web
       LOG_LEVEL: INFO
+      MCP_SECRET: ${MCP_SECRET:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
     ports:
       - "${APP_PORT:-8080}:8080"
     depends_on:

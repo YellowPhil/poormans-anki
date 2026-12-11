@@ -7,6 +7,10 @@ import 'package:shelf_router/shelf_router.dart';
 import 'package:shelf_static/shelf_static.dart';
 
 import 'config.dart';
+import 'mcp/flashcard_tools.dart';
+import 'mcp/mcp_endpoint.dart';
+import 'mcp/oauth_server.dart';
+import 'mcp/token_signer.dart';
 import 'sync_store.dart';
 
 final _log = Logger('api');
@@ -34,6 +38,7 @@ Handler buildHandler(SyncStore store, Config config) {
       '/v2/collection',
       (Request r) async => _json((await store.collection(_user(r))).toJson()),
     );
+  final requireUser = _requireUser(config.userHeader);
 
   final root = Router()
     ..get('/healthz', (Request r) async {
@@ -43,7 +48,38 @@ Handler buildHandler(SyncStore store, Config config) {
         'database': ok,
       }, ok ? 200 : 503);
     })
-    ..mount('/api/', _requireUser(config.userHeader)(api.call));
+    ..mount('/api/', requireUser(api.call));
+
+  final mcpSecret = config.mcpSecret;
+  if (mcpSecret != null) {
+    final oauth = OAuthServer(
+      signer: TokenSigner(mcpSecret),
+      publicUrl: config.publicUrl!,
+    );
+    final mcp = McpEndpoint(
+      FlashcardTools(store),
+      oauth,
+      maxBodyBytes: config.maxBodyBytes,
+    );
+    oauth.addPublicRoutes(root);
+    root
+      ..all('/mcp', mcp.call)
+      ..get('/oauth/authorize', requireUser(oauth.authorize))
+      ..post('/oauth/authorize', requireUser(oauth.authorize));
+    api.get(
+      '/mcp/token',
+      (Request r) => _json(
+        {
+          'token': oauth.mintPersonalToken(_user(r)),
+          'token_type': 'Bearer',
+          'expires_in': OAuthServer.personalTokenTtl.inSeconds,
+          'mcp_url': oauth.resource,
+        },
+        200,
+        {'cache-control': 'no-store'},
+      ),
+    );
+  }
 
   Handler handler = root.call;
   final webRoot = config.webRoot;
@@ -60,6 +96,7 @@ Handler buildHandler(SyncStore store, Config config) {
       .addMiddleware(_logging())
       .addMiddleware(_errors())
       .addMiddleware(_cors(config.corsOrigin))
+      .addMiddleware(_bearerCors())
       .addHandler(handler);
 }
 
@@ -113,6 +150,27 @@ Middleware _logging() =>
       return response;
     };
 
+bool _isBearerPath(Request r) =>
+    r.url.path == 'mcp' || OAuthServer.publicPaths.contains(r.url.path);
+
+/// Any origin may call the bearer-token routes: they never read cookies or
+/// the identity header, so browser-based MCP clients carry no ambient
+/// authority.
+Middleware _bearerCors() {
+  const headers = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers':
+        'Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id',
+    'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id',
+  };
+  return (inner) => (request) async {
+    if (!_isBearerPath(request)) return inner(request);
+    if (request.method == 'OPTIONS') return Response(204, headers: headers);
+    return (await inner(request)).change(headers: headers);
+  };
+}
+
 Middleware _cors(String? origin) {
   if (origin == null) return (inner) => inner;
   final headers = {
@@ -122,6 +180,7 @@ Middleware _cors(String? origin) {
     'Vary': 'Origin',
   };
   return (inner) => (request) async {
+    if (_isBearerPath(request)) return inner(request);
     if (request.method == 'OPTIONS') return Response(204, headers: headers);
     final response = await inner(request);
     return response.change(headers: headers);
@@ -154,8 +213,12 @@ Future<Map<String, dynamic>> _readJson(Request r, int maxBytes) async {
   return decoded;
 }
 
-Response _json(Object body, [int status = 200]) => Response(
+Response _json(
+  Object body, [
+  int status = 200,
+  Map<String, String> headers = const {},
+]) => Response(
   status,
   body: jsonEncode(body),
-  headers: {'content-type': 'application/json; charset=utf-8'},
+  headers: {'content-type': 'application/json; charset=utf-8', ...headers},
 );
