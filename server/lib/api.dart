@@ -89,7 +89,7 @@ Handler buildHandler(SyncStore store, Config config) {
   if (webRoot != null) {
     final static = createStaticHandler(webRoot, defaultDocument: 'index.html');
     final index = createStaticHandler(webRoot, defaultDocument: 'index.html');
-    handler = Cascade()
+    handler = Cascade(statusCodes: const [404])
         .add(root.call)
         .add(_revalidate(static))
         .add(_revalidate((r) => index(r.change(path: r.url.path))))

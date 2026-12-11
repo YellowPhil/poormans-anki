@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:anki_core/anki_core.dart';
 import 'package:anki_server/api.dart';
@@ -79,6 +80,26 @@ void main() {
         );
       }
     });
+
+    test(
+      'answers GET with 405 instead of falling through to web assets',
+      () async {
+        final webRoot = Directory.systemTemp.createTempSync('web');
+        addTearDown(() => webRoot.deleteSync(recursive: true));
+        File('${webRoot.path}/index.html').writeAsStringSync('<html></html>');
+        final withWeb = buildHandler(
+          store,
+          Config.fromEnv({
+            'MCP_SECRET': _secret,
+            'PUBLIC_URL': _publicUrl,
+            'WEB_ROOT': webRoot.path,
+          }),
+        );
+        final r = await withWeb(Request('GET', Uri.parse('$_publicUrl/mcp')));
+        expect(r.statusCode, 405);
+        expect(r.headers['allow'], 'POST');
+      },
+    );
 
     test('ignores the proxy identity header', () async {
       final r = await handler(
