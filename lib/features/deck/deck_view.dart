@@ -296,7 +296,7 @@ class _Toolbar extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.file_upload_outlined),
+                  const Icon(Icons.move_to_inbox_rounded),
                   if (!compact) ...const [SizedBox(width: 6), Text('Import')],
                 ],
               ),
