@@ -4,150 +4,232 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/providers.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/key_cap.dart';
-import '../add/add_tab.dart';
-import '../add/card_text.dart';
-import '../shell/app_shell.dart';
+import '../../theme/design_tokens.dart';
+import '../../widgets/app_button.dart';
+import '../../widgets/app_icons.dart';
+import '../../widgets/chrome.dart';
+import '../../widgets/pressable.dart';
+import '../add/card_fields.dart';
 
-/// Phones push a full-screen editor; wider layouts open it in a dialog.
+/// Phones push a full-screen page; wider layouts open a window.
 Future<void> showCardEditor(BuildContext context, Flashcard card) {
-  if (MediaQuery.sizeOf(context).width < sidebarBreakpoint) {
+  if (MediaQuery.sizeOf(context).width < 880) {
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
         builder: (_) => Scaffold(
-          body: SafeArea(child: CardEditor(card: card)),
+          body: SafeArea(child: CardEditor(card: card, compact: true)),
         ),
       ),
     );
   }
-  return showDialog<void>(
-    context: context,
-    builder: (_) => Dialog(
-      clipBehavior: Clip.antiAlias,
-      insetPadding: const EdgeInsets.all(24),
-      child: SizedBox(width: 760, height: 520, child: CardEditor(card: card)),
-    ),
-  );
+  return showWindow<void>(context, (_) => CardEditor(card: card));
 }
 
 class CardEditor extends ConsumerStatefulWidget {
-  const CardEditor({super.key, required this.card});
+  const CardEditor({super.key, required this.card, this.compact = false});
 
   final Flashcard card;
+  final bool compact;
 
   @override
   ConsumerState<CardEditor> createState() => _CardEditorState();
 }
 
 class _CardEditorState extends ConsumerState<CardEditor> {
-  late final _text = TextEditingController(
-    text: joinCardText(widget.card.front, widget.card.back),
+  late final _draft = CardDraft(
+    front: widget.card.front,
+    back: widget.card.back,
   );
 
   @override
   void initState() {
     super.initState();
-    _text.addListener(() => setState(() {}));
+    _draft.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
-    _text.dispose();
+    _draft.dispose();
     super.dispose();
   }
 
-  bool get _canSave {
-    final (:front, back: _) = splitCardText(_text.text);
-    return front.isNotEmpty;
-  }
-
   Future<void> _save() async {
-    if (!_canSave) return;
-    final (:front, :back) = splitCardText(_text.text);
-    await ref.read(decksProvider.notifier).updateCard(widget.card, front, back);
+    if (!_draft.canSave) return;
+    await ref
+        .read(decksProvider.notifier)
+        .updateCard(widget.card, _draft.frontText, _draft.backText);
     if (mounted) Navigator.of(context).pop();
   }
 
+  void _cancel() => Navigator.of(context).pop();
+
   @override
   Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 600;
-    return Column(
-      children: [
-        Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: AppColors.border)),
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: 'Cancel',
-                onPressed: Navigator.of(context).pop,
-                icon: const Icon(Icons.close_rounded, size: 20),
-              ),
-              const SizedBox(width: 4),
-              const Text(
-                'Edit card',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: CallbackShortcuts(
-            bindings: {
-              const SingleActivator(LogicalKeyboardKey.enter, meta: true):
-                  _save,
-              const SingleActivator(LogicalKeyboardKey.enter, control: true):
-                  _save,
-            },
-            child: TextField(
-              key: const Key('card-editor-field'),
-              controller: _text,
-              autofocus: true,
-              maxLines: null,
-              expands: true,
-              textAlignVertical: TextAlignVertical.top,
-              style: editorTextStyle,
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.fromLTRB(32, 32, 32, 24),
-                hintText: 'Front\n---\nBack',
-              ),
+    final t = context.tokens;
+    final deckName =
+        ref
+            .watch(decksProvider)
+            .value
+            ?.where((d) => d.id == widget.card.deckId)
+            .firstOrNull
+            ?.name ??
+        '';
+    final bindings = {
+      const SingleActivator(LogicalKeyboardKey.enter, meta: true): _save,
+      const SingleActivator(LogicalKeyboardKey.enter, control: true): _save,
+    };
+    if (widget.compact) {
+      return CallbackShortcuts(
+        bindings: bindings,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            EditorHeader(
+              title: 'Edit card',
+              onCancel: _cancel,
+              onSave: _draft.canSave ? _save : null,
+              saveKey: const Key('card-editor-save'),
             ),
-          ),
-        ),
-        Material(
-          color: AppColors.surface,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: Row(
-              children: [
-                const Spacer(),
-                FilledButton(
-                  key: const Key('card-editor-save'),
-                  onPressed: _canSave ? _save : null,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('Save'),
-                      if (!compact) ...const [
-                        SizedBox(width: 10),
-                        KeyCap('⌘'),
-                        SizedBox(width: 4),
-                        KeyCap('⏎'),
-                      ],
-                    ],
-                  ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: CardFields(
+                  draft: _draft,
+                  fontSize: 24,
+                  radius: 16,
+                  expand: true,
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
-      ],
+      );
+    }
+    return CallbackShortcuts(
+      bindings: bindings,
+      child: WindowPanel(
+        width: 600,
+        title: 'Edit card',
+        titleTrailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(AppIcons.deck, size: 14, color: t.muted),
+            const SizedBox(width: 8),
+            Text(deckName, style: TextStyle(fontSize: 13, color: t.muted)),
+          ],
+        ),
+        footer: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            AppButton(
+              label: 'Cancel',
+              kind: ButtonKind.text,
+              keyLabel: 'ESC',
+              onPressed: _cancel,
+            ),
+            const SizedBox(width: 8),
+            AppButton(
+              key: const Key('card-editor-save'),
+              label: 'Save',
+              kind: ButtonKind.fill,
+              keyLabel: '⌘↵',
+              onPressed: _draft.canSave ? _save : null,
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: CardFields(draft: _draft),
+        ),
+      ),
     );
   }
+}
+
+/// Phone editor header: Cancel left, centred title, bold Save right.
+class EditorHeader extends StatelessWidget {
+  const EditorHeader({
+    super.key,
+    required this.title,
+    required this.onCancel,
+    required this.onSave,
+    this.saveKey,
+    this.cancelKey,
+  });
+
+  final String title;
+  final VoidCallback onCancel;
+  final VoidCallback? onSave;
+  final Key? saveKey;
+  final Key? cancelKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: t.border)),
+      ),
+      child: Row(
+        children: [
+          _HeaderAction(
+            key: cancelKey,
+            label: 'Cancel',
+            color: t.muted,
+            onTap: onCancel,
+          ),
+          Expanded(
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                letterSpacing: t.tracking(-0.2),
+              ),
+            ),
+          ),
+          _HeaderAction(
+            key: saveKey,
+            label: 'Save',
+            color: onSave == null ? t.muted : t.text,
+            weight: FontWeight.w600,
+            onTap: onSave,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeaderAction extends StatelessWidget {
+  const _HeaderAction({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.onTap,
+    this.weight = FontWeight.w400,
+  });
+
+  final String label;
+  final Color color;
+  final VoidCallback? onTap;
+  final FontWeight weight;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    onTap: onTap,
+    builder: (_, _) => Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.center,
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 16, color: color, fontWeight: weight),
+      ),
+    ),
+  );
 }

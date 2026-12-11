@@ -15,10 +15,11 @@ Widget harness(
   MemoryFileStore store,
   Widget tab, {
   List<Override> overrides = const [],
+  DateTime Function()? clock,
 }) => ProviderScope(
   overrides: [
     fileStoreProvider.overrideWithValue(store),
-    clockProvider.overrideWithValue(() => testNow),
+    clockProvider.overrideWithValue(clock ?? () => testNow),
     schedulerProvider.overrideWithValue(CardScheduler(fuzz: false)),
     ...overrides,
   ],

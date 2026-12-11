@@ -4,137 +4,134 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../state/navigation.dart';
 import '../../state/providers.dart';
 import '../../sync/account.dart';
-import '../study_plan/study_plan_dialog.dart';
 import '../../sync/sync_service.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/design_tokens.dart';
+import '../../widgets/app_icons.dart';
+import '../../widgets/chrome.dart';
+import '../../widgets/key_cap.dart';
+import '../../widgets/motion.dart';
+import '../../widgets/pressable.dart';
 import '../add/new_deck_dialog.dart';
+import '../search/search_palette.dart';
+import '../settings/appearance_window.dart';
+import '../settings/shortcuts_window.dart';
+import '../sync/sign_out.dart';
 import '../sync/sync_settings_dialog.dart';
-import 'top_bar.dart';
 
 class Sidebar extends ConsumerWidget {
-  const Sidebar({super.key, this.compact = false});
-
-  /// Swaps the title for a search entry point (phones open search from here).
-  final bool compact;
-
-  void _go(BuildContext context, WidgetRef ref, Destination d) {
-    ref.read(destinationProvider.notifier).go(d);
-    final scaffold = Scaffold.maybeOf(context);
-    if (scaffold?.isDrawerOpen ?? false) scaffold!.closeDrawer();
-  }
+  const Sidebar({super.key});
 
   Future<void> _newDeck(BuildContext context, WidgetRef ref) async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => const NewDeckDialog(),
-    );
-    if (name == null || name.trim().isEmpty || !context.mounted) return;
-    final deck = await ref.read(decksProvider.notifier).createDeck(name.trim());
-    if (context.mounted) _go(context, ref, DeckDestination(deck.id));
+    final name = await showNewDeckDialog(context);
+    if (name == null || name.isEmpty || !context.mounted) return;
+    final deck = await ref.read(decksProvider.notifier).createDeck(name);
+    ref.read(destinationProvider.notifier).go(DeckDestination(deck.id));
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
     final decks = ref.watch(decksProvider).value ?? const [];
     final dueByDeck = ref.watch(queuedCountByDeckProvider);
-    final queue = ref.watch(studyQueueProvider);
-    final totalDue = queue.cards.length;
-    final backlog = queue.backlog.length;
+    final totalDue = ref.watch(studyQueueProvider).cards.length;
     final current = ref.watch(destinationProvider);
-    return Container(
-      color: AppColors.sidebar,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 20, 12, 20),
-        children: [
-          if (compact)
+    void go(Destination d) => ref.read(destinationProvider.notifier).go(d);
+    return Semantics(
+      container: true,
+      label: 'Main',
+      child: Container(
+        decoration: BoxDecoration(
+          color: t.sidebar,
+          border: Border(right: BorderSide(color: t.border)),
+        ),
+        padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
-              child: _SearchPill(
-                onTap: () => _go(context, ref, const SearchDestination()),
-              ),
-            )
-          else
-            const Padding(
-              padding: EdgeInsets.fromLTRB(12, 0, 12, 20),
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 14),
               child: Text(
                 'Poormans Anki',
                 style: TextStyle(
-                  fontSize: 15,
                   fontWeight: FontWeight.w600,
-                  letterSpacing: -0.2,
+                  letterSpacing: t.tracking(-0.1),
                 ),
               ),
             ),
-          NavItem(
-            icon: Icons.insights_rounded,
-            label: 'Dashboard',
-            selected: current is DashboardDestination,
-            onTap: () => _go(context, ref, const DashboardDestination()),
-          ),
-          NavItem(
-            icon: Icons.inbox_rounded,
-            label: 'Inbox',
-            count: totalDue,
-            selected: current is InboxDestination && current.deckId == null,
-            onTap: () => _go(context, ref, const InboxDestination()),
-          ),
-          NavItem(
-            key: const Key('sidebar-study-plan'),
-            icon: Icons.tune_rounded,
-            label: 'Study plan',
-            count: backlog,
-            onTap: () => showDialog<void>(
-              context: context,
-              builder: (_) => const StudyPlanDialog(),
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(12, 28, 12, 8),
-            child: Text(
-              'DECKS',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.8,
-                color: AppColors.textFaint,
+            _SearchEntry(onTap: () => showSearchPalette(context)),
+            const SizedBox(height: 10),
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  NavItem(
+                    key: const Key('sidebar-today'),
+                    icon: AppIcons.today,
+                    label: 'Today',
+                    count: totalDue,
+                    hotCount: true,
+                    selected:
+                        current is TodayDestination ||
+                        current is ReviewDestination && current.deckId == null,
+                    onTap: () => go(const TodayDestination()),
+                  ),
+                  NavItem(
+                    key: const Key('sidebar-statistics'),
+                    icon: AppIcons.statistics,
+                    label: 'Statistics',
+                    selected: current is StatisticsDestination,
+                    onTap: () => go(const StatisticsDestination()),
+                  ),
+                  NavItem(
+                    key: const Key('sidebar-study-plan'),
+                    icon: AppIcons.plan,
+                    label: 'Study plan',
+                    selected: current is StudyPlanDestination,
+                    onTap: () => go(const StudyPlanDestination()),
+                  ),
+                  const SectionLabel(
+                    'Decks',
+                    padding: EdgeInsets.fromLTRB(10, 22, 10, 8),
+                  ),
+                  for (final deck in decks)
+                    NavItem(
+                      key: ValueKey('nav-deck-${deck.id}'),
+                      icon: AppIcons.deck,
+                      label: deck.name,
+                      count: dueByDeck[deck.id] ?? 0,
+                      selected: switch (current) {
+                        DeckDestination(:final deckId) => deckId == deck.id,
+                        ReviewDestination(:final deckId) => deckId == deck.id,
+                        _ => false,
+                      },
+                      onTap: () => go(DeckDestination(deck.id)),
+                    ),
+                  NavItem(
+                    key: const Key('sidebar-new-deck'),
+                    icon: AppIcons.add,
+                    label: 'New deck',
+                    muted: true,
+                    onTap: () => _newDeck(context, ref),
+                  ),
+                ],
               ),
             ),
-          ),
-          for (final deck in decks)
-            NavItem(
-              key: ValueKey('nav-deck-${deck.id}'),
-              icon: Icons.style_rounded,
-              label: deck.name,
-              count: dueByDeck[deck.id] ?? 0,
-              selected: switch (current) {
-                DeckDestination(:final deckId) => deckId == deck.id,
-                InboxDestination(:final deckId) => deckId == deck.id,
-                _ => false,
-              },
-              onTap: () => _go(context, ref, DeckDestination(deck.id)),
-            ),
-          NavItem(
-            icon: Icons.add_rounded,
-            label: 'New Deck',
-            muted: true,
-            onTap: () => _newDeck(context, ref),
-          ),
-          const SizedBox(height: 20),
-          const _SyncItem(),
-          const _SignOutItem(),
-        ],
+            const _Footer(),
+          ],
+        ),
       ),
     );
   }
 }
 
-class NavItem extends StatefulWidget {
+class NavItem extends StatelessWidget {
   const NavItem({
     super.key,
     required this.icon,
     required this.label,
     required this.onTap,
     this.count = 0,
+    this.hotCount = false,
     this.selected = false,
     this.muted = false,
   });
@@ -143,61 +140,55 @@ class NavItem extends StatefulWidget {
   final String label;
   final VoidCallback onTap;
   final int count;
+
+  /// Draws [count] in the text colour instead of muted.
+  final bool hotCount;
   final bool selected;
   final bool muted;
 
   @override
-  State<NavItem> createState() => _NavItemState();
-}
-
-class _NavItemState extends State<NavItem> {
-  bool _hover = false;
-
-  @override
   Widget build(BuildContext context) {
-    final color = widget.muted ? AppColors.textMuted : AppColors.text;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          height: 34,
-          margin: const EdgeInsets.only(bottom: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: widget.selected
-                ? AppColors.surfaceRaised
-                : _hover
-                ? AppColors.surface
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                widget.icon,
-                size: 16,
-                color: widget.selected ? AppColors.text : AppColors.textMuted,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  widget.label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: widget.selected
-                        ? FontWeight.w600
-                        : FontWeight.w500,
-                    color: color,
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Semantics(
+        selected: selected,
+        child: Pressable(
+          onTap: onTap,
+          builder: (context, state) => AnimatedContainer(
+            duration: context.motion(120),
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: selected
+                  ? t.raised
+                  : state.hovered
+                  ? t.hover
+                  : Colors.transparent,
+              borderRadius: t.corners(8),
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 16, color: selected ? t.text : t.muted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+                      color: muted ? t.muted : t.text,
+                    ),
                   ),
                 ),
-              ),
-              if (widget.count > 0) CountBadge(widget.count),
-            ],
+                if (count > 0)
+                  Text(
+                    '$count',
+                    style: t.monoStyle(color: hotCount ? t.text : t.muted),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -205,120 +196,160 @@ class _NavItemState extends State<NavItem> {
   }
 }
 
-class _SearchPill extends StatelessWidget {
-  const _SearchPill({required this.onTap});
+class _SearchEntry extends StatelessWidget {
+  const _SearchEntry({required this.onTap});
 
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    key: const Key('sidebar-search'),
-    onTap: onTap,
-    child: Container(
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceRaised,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: const Row(
-        children: [
-          Icon(Icons.search_rounded, size: 18),
-          SizedBox(width: 10),
-          Text(
-            'Search',
-            style: TextStyle(fontSize: 15, color: AppColors.textMuted),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _SyncItem extends ConsumerWidget {
-  const _SyncItem();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(syncServiceProvider);
-    final (icon, label) = switch (status.phase) {
-      SyncPhase.off => (Icons.cloud_off_outlined, 'Sync off'),
-      SyncPhase.syncing => (Icons.sync_rounded, 'Syncing…'),
-      SyncPhase.idle => (
-        Icons.cloud_done_outlined,
-        'Synced ${formatClock(status.lastSyncAt)}',
-      ),
-      SyncPhase.error => (Icons.cloud_off_outlined, 'Sync failed'),
-    };
-    return NavItem(
-      key: const Key('sidebar-sync'),
-      icon: icon,
-      label: label,
-      muted: true,
-      onTap: () => showDialog<void>(
-        context: context,
-        builder: (_) => const SyncSettingsDialog(),
-      ),
-    );
-  }
-}
-
-class _SignOutItem extends ConsumerWidget {
-  const _SignOutItem();
-
-  /// Syncs first; unsynced edits are deleted with the local copy, so losing
-  /// them needs confirmation.
-  Future<void> _signOut(
-    BuildContext context,
-    WidgetRef ref,
-    String logoutUrl,
-  ) async {
-    await ref.read(syncServiceProvider.notifier).syncNow();
-    final unsynced = (await ref.read(collectionStoreProvider.future))
-        .pendingCount;
-    if (unsynced > 0) {
-      if (!context.mounted) return;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Sign out without syncing?'),
-          content: Text(
-            '$unsynced ${unsynced == 1 ? 'change has' : 'changes have'} not '
-            'reached the server. Signing out deletes '
-            '${unsynced == 1 ? 'it' : 'them'} from this browser.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Pressable(
+      key: const Key('sidebar-search'),
+      onTap: onTap,
+      semanticLabel: 'Search',
+      builder: (context, state) => AnimatedContainer(
+        duration: context.motion(120),
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: state.hovered ? t.hover : t.surface,
+          borderRadius: t.corners(8),
+          border: Border.all(color: t.border),
+        ),
+        child: Row(
+          children: [
+            Icon(AppIcons.search, size: 15, color: t.muted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text('Search', style: TextStyle(color: t.muted)),
             ),
-            TextButton(
-              key: const Key('sign-out-confirm'),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Sign out'),
-            ),
+            const KeyCap('⌘K'),
           ],
         ),
-      );
-      if (confirmed != true) return;
-    }
-    ref.read(endBrowserSessionProvider)(logoutUrl);
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final account = ref.watch(accountProvider).value;
-    final logoutUrl = account?.logoutUrl;
-    if (account == null || logoutUrl == null) return const SizedBox.shrink();
-    return Tooltip(
-      message: account.email,
-      child: NavItem(
-        key: const Key('sidebar-sign-out'),
-        icon: Icons.logout_rounded,
-        label: 'Sign out',
-        muted: true,
-        onTap: () => _signOut(context, ref, logoutUrl),
       ),
     );
   }
+}
+
+class _Footer extends ConsumerWidget {
+  const _Footer();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
+    final status = ref.watch(syncServiceProvider);
+    final account = ref.watch(accountProvider).value;
+    final canSignOut = account != null && account.logoutUrl != null;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(4, 8, 0, 0),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: t.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Pressable(
+                  key: const Key('sidebar-sync'),
+                  onTap: () => showSyncSettings(context),
+                  semanticLabel: 'Sync settings',
+                  builder: (context, state) => SizedBox(
+                    height: 28,
+                    child: Row(
+                      children: [
+                        Icon(
+                          status.phase == SyncPhase.off ||
+                                  status.phase == SyncPhase.error
+                              ? AppIcons.cloudOff
+                              : AppIcons.cloud,
+                          size: 16,
+                          color: t.muted,
+                        ),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            describeSyncStatus(status),
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: state.hovered ? t.text : t.muted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Pressable(
+                key: const Key('sidebar-shortcuts'),
+                onTap: () => showShortcutsWindow(context),
+                tooltip: 'Keyboard shortcuts',
+                semanticLabel: 'Keyboard shortcuts',
+                radius: 6,
+                builder: (context, state) => _FooterTarget(
+                  hovered: state.hovered,
+                  child: const KeyCap('?'),
+                ),
+              ),
+              Pressable(
+                key: const Key('sidebar-appearance'),
+                onTap: () => showAppearanceWindow(context),
+                tooltip: 'Appearance',
+                semanticLabel: 'Appearance',
+                radius: 6,
+                builder: (context, state) => _FooterTarget(
+                  hovered: state.hovered,
+                  child: Icon(AppIcons.appearance, size: 16, color: t.muted),
+                ),
+              ),
+            ],
+          ),
+          if (canSignOut)
+            Tooltip(
+              message: account.email,
+              child: Pressable(
+                key: const Key('sidebar-sign-out'),
+                onTap: () => confirmSignOut(context, ref),
+                builder: (context, state) => Container(
+                  height: 28,
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.only(left: 26),
+                  child: Text(
+                    'Sign out',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: state.hovered ? t.text : t.muted,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FooterTarget extends StatelessWidget {
+  const _FooterTarget({required this.hovered, required this.child});
+
+  final bool hovered;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: context.motion(120),
+    width: 28,
+    height: 28,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: hovered ? context.tokens.hover : Colors.transparent,
+      borderRadius: context.tokens.corners(6),
+    ),
+    child: child,
+  );
 }

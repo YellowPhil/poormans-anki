@@ -33,7 +33,14 @@ class CatchUpPlan {
       if (waiting.contains(c.id) || c.scheduling.state != fsrs.State.review) {
         continue;
       }
-      final offset = studyDaysBetween(now, c.due);
+      final dueOffset = studyDaysBetween(now, c.due);
+      if (dueOffset < 1) continue;
+      final asked = preferences.studyDayFrom(dayAt(dueOffset));
+      final offset = DateTime.utc(
+        asked.year,
+        asked.month,
+        asked.day,
+      ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
       if (offset >= 1 && offset <= horizonDays) {
         scheduled.update(offset, (n) => n + 1, ifAbsent: () => 1);
       }

@@ -60,8 +60,10 @@ void main() {
     );
     final plannedDays = {for (var i = 0; i < 40; i++) plannedDay(i)};
     expect(plannedDays.length, greaterThan(1));
-    final allButOne = plannedDays.skip(1).map(StudyPreferences.dateKey).toSet();
-    await notifier.savePreferences(StudyPreferences(daysOff: allButOne));
+    final allButOne = [for (final day in plannedDays.skip(1)) DayOffSpan(day)];
+    await notifier.savePreferences(
+      const StudyPreferences().copyWith(plannedDaysOff: allButOne),
+    );
 
     await notifier.rateCard(only(container), Rating.good);
     expect(studyDayOf(only(container).due), plannedDays.first);

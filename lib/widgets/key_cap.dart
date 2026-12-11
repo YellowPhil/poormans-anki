@@ -1,32 +1,31 @@
 import 'package:flutter/material.dart';
 
-/// Tints from the ambient [DefaultTextStyle] so it reads on both light and
-/// dark buttons.
+import '../theme/design_tokens.dart';
+
 class KeyCap extends StatelessWidget {
-  const KeyCap(this.label, {super.key});
+  const KeyCap(this.label, {super.key, this.onFill = false});
 
   final String label;
 
+  /// Inside a text-coloured (fill) button: outlined in the canvas colour.
+  final bool onFill;
+
   @override
   Widget build(BuildContext context) {
-    final ink =
-        DefaultTextStyle.of(context).style.color ??
-        Theme.of(context).colorScheme.onSurface;
+    final t = context.tokens;
+    final ink = onFill ? t.canvas : t.muted;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
-        color: ink.withValues(alpha: 0.08),
-        border: Border.all(color: ink.withValues(alpha: 0.18)),
-        borderRadius: BorderRadius.circular(4),
+        color: onFill ? null : t.raised,
+        border: Border.all(color: onFill ? t.canvas : t.borderStrong),
+        borderRadius: t.corners(4),
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 11,
-          fontFamily: 'Menlo',
-          fontFamilyFallback: const ['Monaco', 'Courier New', 'monospace'],
-          color: ink.withValues(alpha: 0.75),
-        ),
+        style: t
+            .monoStyle(fontSize: 10, color: ink, fontWeight: FontWeight.w500)
+            .copyWith(letterSpacing: t.tracking(0.4), height: 1.4),
       ),
     );
   }

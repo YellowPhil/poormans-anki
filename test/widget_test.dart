@@ -4,15 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poormans_anki/app.dart';
 import 'package:poormans_anki/features/deck/deck_view.dart';
-import 'package:poormans_anki/features/inbox/inbox_tab.dart';
-import 'package:poormans_anki/features/inbox/mobile_review.dart';
+import 'package:poormans_anki/features/decks/decks_view.dart';
+import 'package:poormans_anki/features/review/mobile_review.dart';
+import 'package:poormans_anki/features/review/review_view.dart';
+import 'package:poormans_anki/features/settings/settings_view.dart';
 import 'package:poormans_anki/features/shell/mobile_tab_bar.dart';
 import 'package:poormans_anki/features/shell/sidebar.dart';
+import 'package:poormans_anki/features/statistics/statistics_tab.dart';
+import 'package:poormans_anki/features/study_plan/study_plan_view.dart';
+import 'package:poormans_anki/features/today/today_view.dart';
 import 'package:poormans_anki/state/providers.dart';
 import 'package:poormans_anki/storage/memory_file_store.dart';
+import 'package:poormans_anki/theme/appearance.dart';
+import 'package:poormans_anki/theme/design_tokens.dart';
+import 'package:poormans_anki/theme/theme_preset.dart';
 
 void main() {
-  Future<void> pumpApp(WidgetTester tester, Size size) async {
+  Future<ProviderContainer> pumpApp(WidgetTester tester, Size size) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -23,81 +31,131 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    return ProviderScope.containerOf(tester.element(find.byType(App)));
   }
 
-  testWidgets(
-    'wide layout shows sidebar with decks and opens Inbox by default',
-    (tester) async {
-      await pumpApp(tester, const Size(1400, 900));
-
-      expect(find.byType(Sidebar), findsOneWidget);
-      expect(find.byType(InboxTab), findsOneWidget);
-      expect(find.widgetWithText(NavItem, 'Dashboard'), findsOneWidget);
-      expect(find.widgetWithText(NavItem, 'Inbox'), findsOneWidget);
-      expect(find.widgetWithText(NavItem, 'Spanish basics'), findsOneWidget);
-      expect(find.widgetWithText(NavItem, 'Capitals'), findsOneWidget);
-
-      await tester.tap(find.widgetWithText(NavItem, 'Capitals'));
-      await tester.pumpAndSettle();
-      expect(find.byType(DeckView), findsOneWidget);
-      expect(find.text('France'), findsOneWidget);
-
-      await tester.tap(find.widgetWithText(NavItem, 'Dashboard'));
-      await tester.pumpAndSettle();
-      expect(find.text('Activity'), findsOneWidget);
-    },
-  );
-
-  testWidgets('narrow layout uses a tab bar, drawer sidebar and phone review', (
-    tester,
+  Future<void> pressWith(
+    WidgetTester tester,
+    LogicalKeyboardKey modifier,
+    LogicalKeyboardKey key,
   ) async {
-    await pumpApp(tester, const Size(390, 844));
-
-    expect(find.byType(MobileTabBar), findsOneWidget);
-    expect(find.byType(MobileReview), findsOneWidget);
-    expect(find.byType(Sidebar), findsNothing);
-
-    await tester.tap(find.byKey(const Key('tab-search')));
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(key);
+    await tester.sendKeyUpEvent(modifier);
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('search-field')), findsOneWidget);
+  }
 
-    await tester.tap(find.byKey(const Key('tab-add')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('editor-field')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('tab-dashboard')));
-    await tester.pumpAndSettle();
-    expect(find.text('Activity'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Menu'));
-    await tester.pumpAndSettle();
-    expect(find.byType(Sidebar), findsOneWidget);
-    await tester.tap(find.widgetWithText(NavItem, 'Capitals'));
-    await tester.pumpAndSettle();
-    expect(find.byType(DeckView), findsOneWidget);
-    expect(find.byType(Sidebar), findsNothing);
-  });
-
-  testWidgets('Cmd+digit navigates between dashboard, inbox and decks', (
+  testWidgets('wide layout opens Today and navigates through the sidebar', (
     tester,
   ) async {
     await pumpApp(tester, const Size(1400, 900));
 
-    Future<void> press(LogicalKeyboardKey key) async {
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-      await tester.sendKeyEvent(key);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-      await tester.pumpAndSettle();
-    }
+    expect(find.byType(Sidebar), findsOneWidget);
+    expect(find.byType(TodayView), findsOneWidget);
+    expect(find.byType(MobileTabBar), findsNothing);
+    expect(find.widgetWithText(NavItem, 'Spanish basics'), findsOneWidget);
 
-    await press(LogicalKeyboardKey.digit1);
-    expect(find.text('Activity'), findsOneWidget);
-
-    await press(LogicalKeyboardKey.digit3);
+    await tester.tap(find.widgetWithText(NavItem, 'Capitals'));
+    await tester.pumpAndSettle();
     expect(find.byType(DeckView), findsOneWidget);
-    expect(find.text('France'), findsOneWidget);
 
-    await press(LogicalKeyboardKey.digit2);
-    expect(find.byType(InboxTab), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sidebar-statistics')));
+    await tester.pumpAndSettle();
+    expect(find.byType(StatisticsTab), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sidebar-study-plan')));
+    await tester.pumpAndSettle();
+    expect(find.byType(StudyPlanView), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sidebar-today')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TodayView), findsOneWidget);
+  });
+
+  testWidgets('narrow layout uses the five-slot tab bar', (tester) async {
+    await pumpApp(tester, const Size(390, 844));
+
+    expect(find.byType(MobileTabBar), findsOneWidget);
+    expect(find.byType(Sidebar), findsNothing);
+    expect(find.byType(TodayView), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tab-decks')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DecksView), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tab-stats')));
+    await tester.pumpAndSettle();
+    expect(find.byType(StatisticsTab), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tab-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsView), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tab-add')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileTabBar), findsNothing);
+  });
+
+  testWidgets('narrow Start review opens the phone review without tab bar', (
+    tester,
+  ) async {
+    await pumpApp(tester, const Size(390, 844));
+
+    await tester.tap(find.byKey(const Key('today-start-review')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileReview), findsOneWidget);
+    expect(find.byType(MobileTabBar), findsNothing);
+  });
+
+  testWidgets('keyboard: Cmd+digit, G chords and R', (tester) async {
+    await pumpApp(tester, const Size(1400, 900));
+
+    await pressWith(
+      tester,
+      LogicalKeyboardKey.metaLeft,
+      LogicalKeyboardKey.digit2,
+    );
+    expect(find.byType(StatisticsTab), findsOneWidget);
+
+    await pressWith(
+      tester,
+      LogicalKeyboardKey.metaLeft,
+      LogicalKeyboardKey.digit3,
+    );
+    expect(find.byType(DeckView), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+    await tester.pumpAndSettle();
+    expect(find.byType(TodayView), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await tester.pumpAndSettle();
+    expect(find.byType(ReviewView), findsOneWidget);
+  });
+
+  testWidgets('selected preset and mode drive the MaterialApp theme', (
+    tester,
+  ) async {
+    final container = await pumpApp(tester, const Size(1400, 900));
+    BuildContext shell() => tester.element(find.byType(Sidebar));
+
+    expect(shell().tokens.canvas, ThemePreset.legacy.dark.canvas);
+
+    await container
+        .read(appearanceProvider.notifier)
+        .selectPreset(ThemePreset.espresso);
+    await container
+        .read(appearanceProvider.notifier)
+        .selectMode(ThemeMode.light);
+    await tester.pumpAndSettle();
+    expect(shell().tokens.canvas, ThemePreset.espresso.light!.canvas);
+
+    await container
+        .read(appearanceProvider.notifier)
+        .selectPreset(ThemePreset.terminal);
+    await tester.pumpAndSettle();
+    expect(shell().tokens.canvas, ThemePreset.terminal.dark.canvas);
+    expect(shell().tokens.square, isTrue);
   });
 }

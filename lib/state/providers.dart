@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../data/collection_store.dart';
 import '../storage/file_store.dart';
 import 'decks_notifier.dart';
+import 'study_day.dart';
 import 'study_queue.dart';
 
 /// Must be overridden at the root `ProviderScope`; there is no default backend.
@@ -73,14 +74,29 @@ final studyPreferencesProvider = Provider<StudyPreferences>((ref) {
       const StudyPreferences();
 });
 
+/// The study day on which the user chose "Study anyway" despite a day off;
+/// device-local and forgotten on restart.
+class StudyAnywayNotifier extends Notifier<DateTime?> {
+  @override
+  DateTime? build() => null;
+
+  void studyToday() => state = studyDayOf(ref.read(nowProvider));
+}
+
+final studyAnywayProvider = NotifierProvider<StudyAnywayNotifier, DateTime?>(
+  StudyAnywayNotifier.new,
+);
+
 final studyQueueProvider = Provider<StudyQueue>((ref) {
   if (!ref.watch(decksProvider).hasValue) return StudyQueue.empty;
+  final now = ref.watch(nowProvider);
   return StudyQueue.plan(
     cards: ref.watch(allCardsProvider),
     reviews: ref.watch(reviewsProvider),
     preferences: ref.watch(studyPreferencesProvider),
     scheduler: ref.watch(schedulerProvider),
-    now: ref.watch(nowProvider),
+    now: now,
+    studyOnDayOff: ref.watch(studyAnywayProvider) == studyDayOf(now),
   );
 });
 

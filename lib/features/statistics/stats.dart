@@ -21,12 +21,20 @@ Map<DateTime, int> reviewsPerDay(Iterable<ReviewEntry> reviews) {
   return counts;
 }
 
-/// A streak survives a today without reviews; it breaks only on a missed day.
-int currentStreak(Map<DateTime, int> perDay, DateTime today) {
-  var day = (perDay[today] ?? 0) > 0 ? today : addDays(today, -1);
+/// A streak survives a today without reviews and days off without reviews;
+/// it breaks only on a missed study day.
+int currentStreak(
+  Map<DateTime, int> perDay,
+  DateTime today, {
+  bool Function(DateTime day)? isDayOff,
+}) {
+  bool reviewed(DateTime day) => (perDay[day] ?? 0) > 0;
+  bool resting(DateTime day) =>
+      !reviewed(day) && (isDayOff?.call(day) ?? false);
+  var day = reviewed(today) ? today : addDays(today, -1);
   var streak = 0;
-  while ((perDay[day] ?? 0) > 0) {
-    streak++;
+  for (var i = 0; i < 3660 && (reviewed(day) || resting(day)); i++) {
+    if (reviewed(day)) streak++;
     day = addDays(day, -1);
   }
   return streak;

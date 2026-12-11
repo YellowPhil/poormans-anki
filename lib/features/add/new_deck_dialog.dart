@@ -1,14 +1,56 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/design_tokens.dart';
+import '../../widgets/app_button.dart';
+import '../../widgets/chrome.dart';
+
+Future<String?> showNewDeckDialog(BuildContext context) =>
+    _showDeckName(context, const NewDeckDialog());
+
+Future<String?> showRenameDeckDialog(BuildContext context, String name) =>
+    _showDeckName(
+      context,
+      NewDeckDialog(title: 'Rename deck', action: 'Rename', initialName: name),
+    );
+
+Future<String?> _showDeckName(
+  BuildContext context,
+  NewDeckDialog dialog,
+) async {
+  final name = await showWindow<String>(context, (_) => dialog);
+  final trimmed = name?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
+}
+
+/// Pops with the typed name; callers trim and reject blanks.
 class NewDeckDialog extends StatefulWidget {
-  const NewDeckDialog({super.key});
+  const NewDeckDialog({
+    super.key,
+    this.title = 'New deck',
+    this.action = 'Create',
+    this.initialName = '',
+  });
+
+  final String title;
+  final String action;
+  final String initialName;
 
   @override
   State<NewDeckDialog> createState() => _NewDeckDialogState();
 }
 
 class _NewDeckDialogState extends State<NewDeckDialog> {
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.initialName)
+    ..selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: widget.initialName.length,
+    );
+
+  @override
+  void initState() {
+    super.initState();
+    _name.addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
@@ -16,25 +58,55 @@ class _NewDeckDialogState extends State<NewDeckDialog> {
     super.dispose();
   }
 
+  void _submit() {
+    if (_name.text.trim().isEmpty) return;
+    Navigator.of(context).pop(_name.text);
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('New deck'),
-    content: TextField(
-      key: const Key('deck-name-field'),
-      controller: _name,
-      autofocus: true,
-      decoration: const InputDecoration(labelText: 'Name'),
-      onSubmitted: (v) => Navigator.of(context).pop(v),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return WindowPanel(
+      width: 400,
+      title: widget.title,
+      footer: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          AppButton(
+            label: 'Cancel',
+            kind: ButtonKind.text,
+            keyLabel: 'ESC',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          const SizedBox(width: 8),
+          AppButton(
+            key: const Key('deck-name-submit'),
+            label: widget.action,
+            kind: ButtonKind.fill,
+            keyLabel: '↵',
+            onPressed: _name.text.trim().isEmpty ? null : _submit,
+          ),
+        ],
       ),
-      FilledButton(
-        onPressed: () => Navigator.of(context).pop(_name.text),
-        child: const Text('Create'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SectionLabel('Name'),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('deck-name-field'),
+              controller: _name,
+              autofocus: true,
+              style: TextStyle(fontSize: 15, color: t.text),
+              decoration: const InputDecoration(isDense: true),
+              onSubmitted: (_) => _submit(),
+            ),
+          ],
+        ),
       ),
-    ],
-  );
+    );
+  }
 }

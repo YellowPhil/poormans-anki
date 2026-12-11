@@ -3,27 +3,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/navigation.dart';
 import '../../state/providers.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/key_cap.dart';
-import 'card_text.dart';
-import 'new_deck_dialog.dart';
+import '../../theme/design_tokens.dart';
+import '../../widgets/app_button.dart';
+import '../deck/card_editor.dart';
+import '../deck/new_card_dialog.dart';
+import 'card_fields.dart';
 
-const _newDeckMenuValue = '__new_deck__';
-
-const editorTextStyle = TextStyle(
-  fontFamily: 'Menlo',
-  fontFamilyFallback: ['Monaco', 'Courier New', 'monospace'],
-  fontSize: 20,
-  height: 1.6,
-);
-
+/// Phone page for new cards; Save leaves, "Save and add another" stays.
 class AddTab extends ConsumerStatefulWidget {
-  const AddTab({super.key, this.initialDeckId, this.onClose});
+  const AddTab({
+    super.key,
+    this.initialDeckId,
+    this.initialFront = '',
+    this.onClose,
+  });
 
   final String? initialDeckId;
+  final String initialFront;
 
-  /// When set, the top-right X closes the host instead of clearing the draft.
+  /// Replaces the default exit: the deck it came from, else Today.
   final VoidCallback? onClose;
 
   @override
@@ -31,198 +31,143 @@ class AddTab extends ConsumerStatefulWidget {
 }
 
 class _AddTabState extends ConsumerState<AddTab> {
-  final _text = TextEditingController();
-  final _focus = FocusNode();
+  late final _draft = CardDraft(front: widget.initialFront);
   late String? _deckId = widget.initialDeckId;
+  int _added = 0;
 
   @override
   void initState() {
     super.initState();
-    _text.addListener(() => setState(() {}));
+    _draft.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
-    _text.dispose();
-    _focus.dispose();
+    _draft.dispose();
     super.dispose();
   }
 
-  bool get _canSave => _deckId != null && _text.text.trim().isNotEmpty;
+  bool get _canSave => _deckId != null && _draft.canSave;
 
-  Future<void> _save() async {
-    if (!_canSave) return;
-    final (:front, :back) = splitCardText(_text.text);
-    if (front.isEmpty) return;
-    await ref.read(decksProvider.notifier).addCard(_deckId!, front, back);
-    _text.clear();
-    _focus.requestFocus();
-  }
-
-  void _addHiddenSide() {
-    final (:text, :cursor) = insertSeparator(_text.text, _text.selection.end);
-    _text.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: cursor),
-    );
-    _focus.requestFocus();
-  }
-
-  Future<void> _onDeckMenu(String value) async {
-    if (value != _newDeckMenuValue) {
-      setState(() => _deckId = value);
+  void _close() {
+    if (widget.onClose != null) {
+      widget.onClose!();
       return;
     }
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => const NewDeckDialog(),
-    );
-    if (name == null || name.trim().isEmpty) return;
-    final deck = await ref.read(decksProvider.notifier).createDeck(name.trim());
-    setState(() => _deckId = deck.id);
+    final deckId = widget.initialDeckId;
+    ref
+        .read(destinationProvider.notifier)
+        .go(
+          deckId == null ? const TodayDestination() : DeckDestination(deckId),
+        );
+  }
+
+  Future<bool> _add() async {
+    if (!_canSave) return false;
+    await ref
+        .read(decksProvider.notifier)
+        .addCard(_deckId!, _draft.frontText, _draft.backText);
+    return true;
+  }
+
+  Future<void> _saveAndClose() async {
+    if (await _add() && mounted) _close();
+  }
+
+  Future<void> _saveAndContinue() async {
+    if (!await _add() || !mounted) return;
+    setState(() => _added++);
+    _draft.clear();
+  }
+
+  Future<void> _newDeck() async {
+    final id = await createDeckFromDialog(context, ref);
+    if (id != null && mounted) setState(() => _deckId = id);
   }
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final decks = ref.watch(decksProvider).value;
     if (decks == null) {
       return const Center(child: CircularProgressIndicator());
     }
     if (!decks.any((d) => d.id == _deckId)) {
-      _deckId = decks.isEmpty ? null : decks.first.id;
+      _deckId = decks.firstOrNull?.id;
     }
-    final selected = decks.where((d) => d.id == _deckId).firstOrNull;
-    final scheme = Theme.of(context).colorScheme;
-    final compact = MediaQuery.sizeOf(context).width < 600;
-    return SafeArea(
+    final Deck? selected = decks.where((d) => d.id == _deckId).firstOrNull;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true):
+            _saveAndContinue,
+        const SingleActivator(LogicalKeyboardKey.enter, control: true):
+            _saveAndContinue,
+      },
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Stack(
-              children: [
-                CallbackShortcuts(
-                  bindings: {
-                    const SingleActivator(LogicalKeyboardKey.enter, meta: true):
-                        _save,
-                    const SingleActivator(
-                      LogicalKeyboardKey.enter,
-                      control: true,
-                    ): _save,
-                  },
-                  child: TextField(
-                    key: const Key('editor-field'),
-                    controller: _text,
-                    focusNode: _focus,
-                    autofocus: true,
-                    maxLines: null,
-                    expands: true,
-                    textAlignVertical: TextAlignVertical.top,
-                    style: editorTextStyle,
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.fromLTRB(32, 40, 72, 24),
-                      hintText: 'Front\n---\nBack',
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: widget.onClose == null
-                      ? IconButton(
-                          key: const Key('clear-button'),
-                          tooltip: 'Clear',
-                          onPressed: _text.text.isEmpty ? null : _text.clear,
-                          icon: const Icon(Icons.close),
-                        )
-                      : IconButton(
-                          key: const Key('close-button'),
-                          tooltip: 'Close',
-                          onPressed: widget.onClose,
-                          style:
-                              IconButton.styleFrom(
-                                hoverColor: AppColors.danger.withValues(
-                                  alpha: 0.16,
-                                ),
-                              ).copyWith(
-                                foregroundColor:
-                                    WidgetStateProperty.resolveWith(
-                                      (states) =>
-                                          states.contains(WidgetState.hovered)
-                                          ? AppColors.danger
-                                          : null,
-                                    ),
-                              ),
-                          icon: const Icon(Icons.close),
-                        ),
-                ),
-              ],
-            ),
+          EditorHeader(
+            title: 'New card',
+            cancelKey: const Key('close-button'),
+            saveKey: const Key('save-button'),
+            onCancel: _close,
+            onSave: _canSave ? _saveAndClose : null,
           ),
-          Material(
-            color: scheme.surfaceContainer,
+          Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!hasSeparator(_text.text))
-                    if (compact)
-                      IconButton(
-                        key: const Key('add-hidden-side'),
-                        tooltip: 'Add hidden side',
-                        onPressed: _addHiddenSide,
-                        icon: const Icon(Icons.add),
-                      )
-                    else
-                      TextButton.icon(
-                        key: const Key('add-hidden-side'),
-                        onPressed: _addHiddenSide,
-                        icon: const Icon(Icons.add),
-                        label: const Text('Add hidden side'),
-                      ),
-                  const Spacer(),
-                  Flexible(
-                    child: PopupMenuButton<String>(
-                      key: const Key('deck-chip'),
-                      tooltip: 'Deck',
-                      onSelected: _onDeckMenu,
-                      itemBuilder: (_) => [
-                        for (final Deck d in decks)
-                          PopupMenuItem(value: d.id, child: Text(d.name)),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem(
-                          value: _newDeckMenuValue,
-                          child: Text('New deck…'),
-                        ),
-                      ],
-                      child: Chip(
-                        avatar: const Icon(Icons.folder_outlined, size: 18),
-                        label: Text(
-                          selected?.name ?? 'No deck',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
+                  DeckPicker(
+                    decks: decks,
+                    selected: selected,
+                    height: 44,
+                    expand: true,
+                    onSelected: (id) => setState(() => _deckId = id),
+                    onNewDeck: _newDeck,
                   ),
-                  const SizedBox(width: 12),
-                  FilledButton(
-                    key: const Key('save-button'),
-                    onPressed: _canSave ? _save : null,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('Save'),
-                        if (!compact) ...const [
-                          SizedBox(width: 10),
-                          KeyCap('⌘'),
-                          SizedBox(width: 4),
-                          KeyCap('⏎'),
-                        ],
-                      ],
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: CardFields(
+                      draft: _draft,
+                      fontSize: 24,
+                      radius: 16,
+                      expand: true,
                     ),
                   ),
                 ],
               ),
+            ),
+          ),
+          Container(
+            height: 52,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: t.sidebar,
+              border: Border(top: BorderSide(color: t.border)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _added == 0
+                        ? ''
+                        : _added == 1
+                        ? 'Added 1 card'
+                        : 'Added $_added cards',
+                    key: const Key('editor-status'),
+                    style: TextStyle(fontSize: 13, color: t.muted),
+                  ),
+                ),
+                AppButton(
+                  key: const Key('save-another-button'),
+                  label: 'Save and add another',
+                  height: 36,
+                  radius: 10,
+                  onPressed: _canSave ? _saveAndContinue : null,
+                ),
+              ],
             ),
           ),
         ],

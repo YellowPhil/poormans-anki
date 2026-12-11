@@ -33,6 +33,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('today-start-review')));
+    await tester.pumpAndSettle();
 
     final face = find.byType(CardFace).first;
     final text = find.descendant(of: face, matching: find.byType(RichText));

@@ -2,52 +2,138 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/navigation.dart';
-import '../../state/providers.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/design_tokens.dart';
+import '../../widgets/app_icons.dart';
+import '../../widgets/motion.dart';
+import '../../widgets/pressable.dart';
 
 class MobileTabBar extends ConsumerWidget {
   const MobileTabBar({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
     final current = ref.watch(destinationProvider);
-    final due = ref.watch(studyQueueProvider).cards.length;
     void go(Destination d) => ref.read(destinationProvider.notifier).go(d);
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.sidebar,
-        border: Border(top: BorderSide(color: AppColors.border)),
+    return Semantics(
+      container: true,
+      label: 'Sections',
+      child: Container(
+        decoration: BoxDecoration(
+          color: t.sidebar,
+          border: Border(top: BorderSide(color: t.border)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 54,
+            child: Row(
+              children: [
+                _Tab(
+                  key: const Key('tab-today'),
+                  icon: AppIcons.today,
+                  label: 'Today',
+                  selected: current is TodayDestination,
+                  onTap: () => go(const TodayDestination()),
+                ),
+                _Tab(
+                  key: const Key('tab-decks'),
+                  icon: AppIcons.deck,
+                  label: 'Decks',
+                  selected:
+                      current is DecksDestination || current is DeckDestination,
+                  onTap: () => go(const DecksDestination()),
+                ),
+                Expanded(
+                  child: Pressable(
+                    key: const Key('tab-add'),
+                    onTap: () => go(AddDestination(deckId: _deckOf(current))),
+                    semanticLabel: 'New card',
+                    radius: 12,
+                    builder: (context, state) => Center(
+                      child: AnimatedOpacity(
+                        duration: context.motion(120),
+                        opacity: state.pressed ? 0.8 : 1,
+                        child: Container(
+                          width: 48,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: t.text,
+                            borderRadius: t.corners(12),
+                          ),
+                          child: Icon(AppIcons.add, size: 20, color: t.canvas),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                _Tab(
+                  key: const Key('tab-stats'),
+                  icon: AppIcons.statistics,
+                  label: 'Stats',
+                  selected: current is StatisticsDestination,
+                  onTap: () => go(const StatisticsDestination()),
+                ),
+                _Tab(
+                  key: const Key('tab-settings'),
+                  icon: AppIcons.settings,
+                  label: 'Settings',
+                  selected:
+                      current is SettingsDestination ||
+                      current is StudyPlanDestination,
+                  onTap: () => go(const SettingsDestination()),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 60,
-          child: Row(
+    );
+  }
+
+  static String? _deckOf(Destination destination) => switch (destination) {
+    DeckDestination(:final deckId) => deckId,
+    _ => null,
+  };
+}
+
+class _Tab extends StatelessWidget {
+  const _Tab({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final color = selected ? t.text : t.muted;
+    return Expanded(
+      child: Semantics(
+        selected: selected,
+        child: Pressable(
+          onTap: onTap,
+          ringOffset: -2,
+          builder: (context, state) => Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _Tab(
-                key: const Key('tab-dashboard'),
-                icon: Icons.trending_up_rounded,
-                selected: current is DashboardDestination,
-                onTap: () => go(const DashboardDestination()),
-              ),
-              _Tab(
-                key: const Key('tab-search'),
-                icon: Icons.search_rounded,
-                selected: current is SearchDestination,
-                onTap: () => go(const SearchDestination()),
-              ),
-              _Tab(
-                key: const Key('tab-inbox'),
-                icon: Icons.inbox_outlined,
-                badge: due,
-                selected: current is InboxDestination,
-                onTap: () => go(const InboxDestination()),
-              ),
-              _Tab(
-                key: const Key('tab-add'),
-                icon: Icons.add_box_outlined,
-                selected: current is AddDestination,
-                onTap: () => go(const AddDestination()),
+              Icon(icon, size: 20, color: color),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.2,
+                  fontWeight: FontWeight.w500,
+                  color: color,
+                ),
               ),
             ],
           ),
@@ -55,69 +141,4 @@ class MobileTabBar extends ConsumerWidget {
       ),
     );
   }
-}
-
-class _Tab extends StatelessWidget {
-  const _Tab({
-    super.key,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-    this.badge = 0,
-  });
-
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-  final int badge;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Center(
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            AnimatedScale(
-              scale: selected ? 1.08 : 1,
-              duration: const Duration(milliseconds: 160),
-              child: Icon(
-                icon,
-                size: 28,
-                color: selected ? AppColors.text : AppColors.textMuted,
-              ),
-            ),
-            if (badge > 0)
-              Positioned(
-                top: -8,
-                right: -12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 1,
-                  ),
-                  constraints: const BoxConstraints(minWidth: 20),
-                  decoration: BoxDecoration(
-                    color: AppColors.badge,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    '$badge',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      height: 1.3,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    ),
-  );
 }

@@ -190,9 +190,10 @@ void syncStoreContract(
       PreferencesChanged(
         id: nextId(),
         issuedAt: at(21),
-        preferences: const StudyPreferences(
+        preferences: StudyPreferences(
           reviewBudget: 30,
-          daysOff: {'2026-09-24'},
+          weeklyDaysOff: const {DateTime.sunday},
+          plannedDaysOff: [DayOffSpan(DateTime(2026, 9, 24))],
         ),
       ),
       PreferencesChanged(

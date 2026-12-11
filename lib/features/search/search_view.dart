@@ -2,11 +2,18 @@ import 'package:anki_core/anki_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/navigation.dart';
 import '../../state/providers.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/design_tokens.dart';
+import '../../widgets/app_icons.dart';
+import '../../widgets/chrome.dart';
+import '../../widgets/pressable.dart';
 import '../deck/card_detail.dart';
-import '../shell/top_bar.dart';
+import '../deck/card_status.dart';
+import '../deck/status_glyph.dart';
+import 'collection_search.dart';
 
+/// Phone search page; Cancel returns to Decks.
 class SearchView extends ConsumerStatefulWidget {
   const SearchView({super.key});
 
@@ -17,101 +24,159 @@ class SearchView extends ConsumerStatefulWidget {
 class _SearchViewState extends ConsumerState<SearchView> {
   String _query = '';
 
+  void _go(Destination destination) =>
+      ref.read(destinationProvider.notifier).go(destination);
+
   @override
   Widget build(BuildContext context) {
-    final decks = ref.watch(decksProvider).value ?? const [];
+    final t = context.tokens;
+    final decks = ref.watch(decksProvider).value ?? const <Deck>[];
     final deckNames = {for (final d in decks) d.id: d.name};
-    final needle = _query.trim().toLowerCase();
-    final matches = [
-      for (final c in ref.watch(allCardsProvider))
-        if (needle.isEmpty ||
-            c.front.toLowerCase().contains(needle) ||
-            c.back.toLowerCase().contains(needle))
-          c,
-    ];
+    final query = _query.trim();
+    final found = searchCollection(decks, query);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const TopBar(
-          crumbs: [Crumb(icon: Icons.search_rounded, label: 'Search')],
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: TextField(
-            key: const Key('search-field'),
-            autofocus: true,
-            onChanged: (v) => setState(() => _query = v),
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search_rounded, size: 18),
-              hintText: 'Search all cards',
-            ),
+        Container(
+          height: 56,
+          padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: t.border)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Container(
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: t.surface,
+                    borderRadius: t.corners(12),
+                    border: Border.all(color: t.borderStrong),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(AppIcons.search, size: 16, color: t.muted),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          key: const Key('search-field'),
+                          autofocus: true,
+                          textInputAction: TextInputAction.search,
+                          style: const TextStyle(fontSize: 16),
+                          decoration: InputDecoration.collapsed(
+                            hintText: 'Search cards and decks',
+                            hintStyle: TextStyle(fontSize: 16, color: t.muted),
+                          ),
+                          onChanged: (v) => setState(() => _query = v),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Pressable(
+                key: const Key('search-cancel'),
+                onTap: () => _go(const DecksDestination()),
+                builder: (_, _) => Container(
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  alignment: Alignment.center,
+                  child: Text('Cancel', style: TextStyle(color: t.muted)),
+                ),
+              ),
+            ],
           ),
         ),
         Expanded(
-          child: matches.isEmpty
-              ? const Center(
-                  child: Text(
-                    'No cards match',
-                    style: TextStyle(color: AppColors.textMuted),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            children: [
+              if (found.decks.isNotEmpty) ...[
+                SectionLabel(
+                  found.decks.length == 1
+                      ? '1 deck'
+                      : '${found.decks.length} decks',
+                  padding: const EdgeInsets.only(top: 18, bottom: 2),
+                ),
+                for (final (i, d) in found.decks.indexed)
+                  ListRow(
+                    bleed: 20,
+                    last: i == found.decks.length - 1,
+                    onTap: () => _go(DeckDestination(d.id)),
+                    child: Row(
+                      children: [
+                        Icon(AppIcons.deck, size: 16, color: t.muted),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            d.name,
+                            style: const TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                        Icon(AppIcons.chevron, size: 16, color: t.muted),
+                      ],
+                    ),
                   ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: matches.length,
-                  separatorBuilder: (_, _) =>
-                      const Divider(indent: 16, endIndent: 16),
-                  itemBuilder: (_, i) => _ResultRow(
-                    card: matches[i],
-                    deckName: deckNames[matches[i].deckId] ?? '',
+              ],
+              if (query.isNotEmpty)
+                SectionLabel(
+                  found.cards.length == 1
+                      ? '1 card'
+                      : '${found.cards.length} cards',
+                  padding: const EdgeInsets.only(top: 18, bottom: 2),
+                ),
+              for (final (i, c) in found.cards.indexed)
+                ListRow(
+                  key: Key('search-hit-${c.id}'),
+                  bleed: 20,
+                  last: i == found.cards.length - 1,
+                  onTap: () => showCardDetail(
+                    context,
+                    card: c,
+                    deckName: deckNames[c.deckId] ?? '',
+                  ),
+                  child: Row(
+                    children: [
+                      StatusGlyph(cardStatus(c).phase),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Text(
+                          c.front,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          c.back,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: t.muted),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        deckNames[c.deckId] ?? '',
+                        style: TextStyle(fontSize: 12, color: t.muted),
+                      ),
+                    ],
                   ),
                 ),
+              if (query.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                DashedTile(
+                  key: const Key('search-new-card'),
+                  label: 'New card “$query”',
+                  onTap: () => _go(AddDestination(front: query)),
+                ),
+              ],
+            ],
+          ),
         ),
       ],
-    );
-  }
-}
-
-class _ResultRow extends StatelessWidget {
-  const _ResultRow({required this.card, required this.deckName});
-
-  final Flashcard card;
-  final String deckName;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: () => showCardDetail(context, card: card, deckName: deckName),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    card.front,
-                    style: text.titleMedium,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (card.back.isNotEmpty)
-                    Text(
-                      card.back,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodyMedium?.copyWith(
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Text(deckName, style: text.labelSmall),
-          ],
-        ),
-      ),
     );
   }
 }

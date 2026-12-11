@@ -1,576 +1,476 @@
-import 'dart:math' as math;
-
 import 'package:anki_core/anki_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fsrs/fsrs.dart' as fsrs;
 
 import '../../state/providers.dart';
-import '../../state/study_day.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/design_tokens.dart';
+import '../../widgets/app_icons.dart';
+import '../../widgets/chrome.dart';
+import '../../widgets/motion.dart';
+import '../../widgets/pressable.dart';
 import '../deck/card_status.dart';
+import '../study_plan/plan_days.dart';
+import '../today/page_layout.dart';
+import 'budget_bars.dart';
 import 'stats.dart';
 
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+enum StatsRange {
+  month('30 days', 30),
+  quarter('90 days', 90),
+  year('Year', 365);
 
-String _date(DateTime d) => '${_months[d.month - 1]} ${d.day}, ${d.year}';
+  const StatsRange(this.label, this.days);
 
-String _plural(int n, String noun) => '$n $noun${n == 1 ? '' : 's'}';
+  final String label;
+  final int days;
+}
+
+class StatsRangeNotifier extends Notifier<StatsRange> {
+  @override
+  StatsRange build() => StatsRange.month;
+
+  void select(StatsRange range) => state = range;
+}
+
+final statsRangeProvider = NotifierProvider<StatsRangeNotifier, StatsRange>(
+  StatsRangeNotifier.new,
+);
 
 class StatisticsTab extends ConsumerWidget {
-  const StatisticsTab({super.key});
+  const StatisticsTab({super.key, required this.compact});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
+    final range = ref.watch(statsRangeProvider);
     final reviews = ref.watch(reviewsProvider);
     final cards = ref.watch(allCardsProvider);
-    final now = ref.watch(nowProvider);
-    final today = dayOf(now);
-    final perDay = reviewsPerDay(reviews);
-    final monthAgo = addDays(today, -29);
-    final lastMonth = [
+    final decks = ref.watch(decksProvider).value ?? const <Deck>[];
+    final budget = ref.watch(studyPreferencesProvider).reviewBudget;
+    final today = dayOf(ref.watch(nowProvider));
+    final firstDay = addDays(today, 1 - range.days);
+    final inRange = [
       for (final r in reviews)
-        if (!dayOf(r.reviewedAt).isBefore(monthAgo)) r,
+        if (!dayOf(r.reviewedAt).isBefore(firstDay)) r,
     ];
-    final recall = retention(lastMonth);
+    final perDay = reviewsPerDay(reviews);
+    final recall = retention(inRange);
+    final streak = currentStreak(
+      perDay,
+      today,
+      isDayOff: ref.watch(studyPreferencesProvider).isDayOff,
+    );
     final phases = phaseCounts(cards);
-    final streak = currentStreak(perDay, today);
+    final rangeText = range == StatsRange.year
+        ? 'in the last year'
+        : 'in the last ${range.days} days';
 
-    final tiles = [
-      _StatTile(
-        key: const Key('stat-today'),
-        label: 'Reviewed today',
-        value: '${perDay[today] ?? 0}',
-        detail: '${_plural(lastMonth.length, 'review')} in 30 days',
-      ),
-      _StatTile(
-        key: const Key('stat-streak'),
-        label: 'Current streak',
-        value: _plural(streak, 'day'),
-        detail: 'Longest ${_plural(longestStreak(perDay), 'day')}',
-      ),
-      _StatTile(
+    final body = <Widget>[
+      Headline(
         key: const Key('stat-retention'),
-        label: 'Retention · 30 days',
-        value: recall == null ? '—' : '${(recall * 100).round()}%',
-        detail: 'Reviews not rated Again',
+        compact: compact,
+        title: recall == null
+            ? 'No reviews yet'
+            : '${(recall * 100).round()}% retained',
+        subtitle: [
+          '${plural(inRange.length, 'review')} ${compact ? '' : rangeText}'
+              .trim(),
+          '$streak-day streak',
+          if (!compact) '${perDay[today] ?? 0} today',
+        ].join(' · '),
       ),
-      _StatTile(
-        key: const Key('stat-cards'),
-        label: 'Cards',
-        value: '${cards.length}',
-        detail:
-            '${phases[CardPhase.fresh]} new · '
-            '${phases[CardPhase.learning]} learning · '
-            '${phases[CardPhase.review]} review',
+      SectionHeading(
+        'REVIEWS PER DAY',
+        top: compact ? 28 : 40,
+        bottom: compact ? 10 : 12,
+        caption: compact ? null : BudgetLegend(budget: budget),
+      ),
+      _ReviewBars(
+        perDay: perDay,
+        firstDay: firstDay,
+        today: today,
+        range: range,
+        budget: budget,
+        height: compact ? 80 : 96,
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${firstDay.day} ${monthNames[firstDay.month - 1]}',
+                style: TextStyle(fontSize: 12, color: t.muted),
+              ),
+            ),
+            Text('Today', style: TextStyle(fontSize: 12, color: t.muted)),
+          ],
+        ),
+      ),
+      SectionHeading(
+        'CARDS',
+        top: compact ? 28 : 40,
+        bottom: compact ? 10 : 12,
+      ),
+      _PhaseSegments(key: const Key('stat-cards'), phases: phases),
+      SectionHeading(
+        compact ? 'RETAINED BY DECK' : 'BY DECK',
+        top: compact ? 28 : 40,
+        bottom: compact ? 0 : 4,
+      ),
+      _DeckTable(
+        decks: decks,
+        reviews: inRange,
+        compact: compact,
+        dueByDeck: ref.watch(queuedCountByDeckProvider),
       ),
     ];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 760;
-        final tileWidth = wide
-            ? (math.min(constraints.maxWidth, 1040) - 48 - 3 * 16) / 4
-            : (constraints.maxWidth - 48 - 16) / 2;
-        final ratings = _Panel(
-          title: 'Ratings',
-          subtitle: 'All time',
-          child: _RatingBars(counts: ratingCounts(reviews)),
-        );
-        final upcoming = _Panel(
-          title: 'Upcoming',
-          subtitle: 'Cards due in the next 14 days',
-          child: _ForecastBars(
-            counts: dueForecast(cards, now, 14),
-            today: studyDayOf(now),
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MobileHeader(
+            title: 'Statistics',
+            trailing: [_RangeButton(range: range)],
           ),
-        );
-        return Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
-            child: ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: [
-                    for (final t in tiles)
-                      SizedBox(width: math.max(tileWidth, 140), child: t),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                _Panel(
-                  title: 'Activity',
-                  subtitle:
-                      '${_plural(_lastYearTotal(perDay, today), 'review')} '
-                      'in the last year',
-                  child: ActivityHeatmap(perDay: perDay, today: today),
-                ),
-                const SizedBox(height: 16),
-                if (wide)
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: ratings),
-                        const SizedBox(width: 16),
-                        Expanded(child: upcoming),
-                      ],
-                    ),
-                  )
-                else ...[
-                  ratings,
-                  const SizedBox(height: 16),
-                  upcoming,
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+          Expanded(child: PageColumn(compact: true, children: body)),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PageHeader(
+          icon: AppIcons.statistics,
+          title: 'Statistics',
+          actions: [for (final r in StatsRange.values) _RangeTab(range: r)],
+        ),
+        Expanded(child: PageColumn(children: body)),
+      ],
     );
   }
+}
 
-  static int _lastYearTotal(Map<DateTime, int> perDay, DateTime today) {
-    final from = addDays(today, -ActivityHeatmap.weeks * 7);
-    var total = 0;
-    for (final MapEntry(:key, :value) in perDay.entries) {
-      if (key.isAfter(from) && !key.isAfter(today)) total += value;
-    }
-    return total;
+class _RangeTab extends ConsumerWidget {
+  const _RangeTab({required this.range});
+
+  final StatsRange range;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
+    final selected = ref.watch(statsRangeProvider) == range;
+    return Padding(
+      padding: const EdgeInsets.only(left: 10),
+      child: Pressable(
+        key: Key('stats-range-${range.name}'),
+        onTap: () => ref.read(statsRangeProvider.notifier).select(range),
+        radius: 4,
+        builder: (context, state) => Semantics(
+          selected: selected,
+          child: AnimatedContainer(
+            duration: context.motion(120),
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: selected ? t.text : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+            ),
+            child: Text(
+              range.label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected || state.hovered ? t.text : t.muted,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
-class _StatTile extends StatelessWidget {
-  const _StatTile({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.detail,
-  });
+class _RangeButton extends ConsumerWidget {
+  const _RangeButton({required this.range});
 
-  final String label;
-  final String value;
-  final String detail;
+  final StatsRange range;
 
   @override
-  Widget build(BuildContext context) => _Surface(
-    padding: const EdgeInsets.all(16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.5,
-            fontFeatures: [FontFeature.tabularFigures()],
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Pressable(
+        key: const Key('stats-range'),
+        onTap: () => showAppSheet<void>(
+          context,
+          title: 'Range',
+          builder: (sheetContext) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (i, r) in StatsRange.values.indexed)
+                SheetAction(
+                  key: Key('stats-range-${r.name}'),
+                  label: r == range ? '${r.label}  ✓' : r.label,
+                  last: i == StatsRange.values.length - 1,
+                  onTap: () {
+                    ref.read(statsRangeProvider.notifier).select(r);
+                    Navigator.of(sheetContext).pop();
+                  },
+                ),
+              const SizedBox(height: 12),
+            ],
           ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          detail,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12, color: AppColors.textFaint),
+        radius: 10,
+        builder: (context, state) => Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: state.hovered ? t.hover : t.surface,
+            borderRadius: t.corners(10),
+            border: Border.all(color: t.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(range.label, style: const TextStyle(fontSize: 13)),
+              const SizedBox(width: 6),
+              Text('▾', style: TextStyle(color: t.muted)),
+            ],
+          ),
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
-class _Panel extends StatelessWidget {
-  const _Panel({
-    required this.title,
-    required this.subtitle,
-    required this.child,
+class _ReviewBars extends StatelessWidget {
+  const _ReviewBars({
+    required this.perDay,
+    required this.firstDay,
+    required this.today,
+    required this.range,
+    required this.budget,
+    required this.height,
   });
-
-  final String title;
-  final String subtitle;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => _Surface(
-    padding: const EdgeInsets.all(20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          subtitle,
-          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-        ),
-        const SizedBox(height: 16),
-        child,
-      ],
-    ),
-  );
-}
-
-class _Surface extends StatelessWidget {
-  const _Surface({required this.padding, required this.child});
-
-  final EdgeInsets padding;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: padding,
-    decoration: BoxDecoration(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: AppColors.border),
-    ),
-    child: child,
-  );
-}
-
-/// Columns are Monday-first weeks ending with the current one.
-class ActivityHeatmap extends StatelessWidget {
-  const ActivityHeatmap({super.key, required this.perDay, required this.today});
 
   final Map<DateTime, int> perDay;
+  final DateTime firstDay;
   final DateTime today;
-
-  static const weeks = 53;
-  static const _cell = 12.0;
-  static const _gap = 3.0;
-  static const _pitch = _cell + _gap;
-  static const _empty = AppColors.surfaceHover;
-
-  /// Validated as a monotone single-hue ramp against [AppColors.surface].
-  static const ramp = [
-    Color(0xFF3A5E42),
-    Color(0xFF4E8258),
-    Color(0xFF69A672),
-    Color(0xFF93D09B),
-  ];
-
-  static Color colorFor(int count, int max) => count == 0 || max == 0
-      ? _empty
-      : ramp[((count / max) * ramp.length).ceil().clamp(1, ramp.length) - 1];
+  final StatsRange range;
+  final int budget;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
-    final start = addDays(today, -(today.weekday - 1) - (weeks - 1) * 7);
-    var max = 0;
-    for (var i = 0; i < weeks * 7; i++) {
-      max = math.max(max, perDay[addDays(start, i)] ?? 0);
+    final weekly = range == StatsRange.year;
+    final span = weekly ? 7 : 1;
+    final counts = <int>[];
+    for (var offset = 0; offset < range.days; offset += span) {
+      var count = 0;
+      for (var d = offset; d < offset + span && d < range.days; d++) {
+        count += perDay[addDays(firstDay, d)] ?? 0;
+      }
+      counts.add(count);
     }
-    final grid = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final peak = counts.fold(0, (a, b) => a > b ? a : b);
+    return BudgetBars(
+      key: const Key('stat-reviews-per-day'),
+      height: height,
+      gap: range == StatsRange.month ? 4 : 1,
+      budget: budget * span,
+      semanticLabel:
+          'Reviews per ${weekly ? 'week' : 'day'} for the last '
+          '${range.days} days, up to $peak',
+      bars: [for (final c in counts) BudgetBar(count: c)],
+    );
+  }
+}
+
+class _PhaseSegments extends StatelessWidget {
+  const _PhaseSegments({super.key, required this.phases});
+
+  final Map<CardPhase, int> phases;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final parts = [
+      ('Review', phases[CardPhase.review]!, t.text),
+      ('Learning', phases[CardPhase.learning]!, t.muted),
+      ('New', phases[CardPhase.fresh]!, t.borderStrong),
+    ];
+    final visible = [
+      for (final p in parts)
+        if (p.$2 > 0) p,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          width: weeks * _pitch,
-          height: 18,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              for (var w = 0; w < weeks; w++)
-                if (_monthStartsIn(addDays(start, w * 7)) case final month?)
-                  Positioned(
-                    left: w * _pitch,
-                    child: Text(
-                      _months[month - 1],
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
-                      ),
+        ExcludeSemantics(
+          child: ClipRRect(
+            borderRadius: t.corners(2),
+            child: SizedBox(
+              height: 8,
+              child: visible.isEmpty
+                  ? ColoredBox(color: t.sunk)
+                  : Row(
+                      children: [
+                        for (final (i, p) in visible.indexed) ...[
+                          if (i > 0) const SizedBox(width: 2),
+                          Expanded(
+                            flex: p.$2,
+                            child: ColoredBox(color: p.$3),
+                          ),
+                        ],
+                      ],
                     ),
-                  ),
-            ],
+            ),
           ),
         ),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 24,
+          runSpacing: 6,
           children: [
-            for (var w = 0; w < weeks; w++)
-              Padding(
-                padding: const EdgeInsets.only(right: _gap),
-                child: Column(
-                  children: [
-                    for (var d = 0; d < 7; d++)
-                      _cellAt(addDays(start, w * 7 + d), max),
-                  ],
-                ),
+            for (final (label, count, colour) in parts)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: colour,
+                      borderRadius: t.corners(2),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(label, style: TextStyle(fontSize: 13, color: t.muted)),
+                  const SizedBox(width: 6),
+                  Text('$count', style: t.monoStyle(color: t.text)),
+                ],
               ),
           ],
         ),
       ],
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 18, right: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+  }
+}
+
+class _DeckTable extends StatelessWidget {
+  const _DeckTable({
+    required this.decks,
+    required this.reviews,
+    required this.compact,
+    required this.dueByDeck,
+  });
+
+  final List<Deck> decks;
+  final List<ReviewEntry> reviews;
+  final bool compact;
+  final Map<String, int> dueByDeck;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final reviewsByDeck = <String, List<ReviewEntry>>{};
+    for (final r in reviews) {
+      reviewsByDeck.putIfAbsent(r.deckId, () => []).add(r);
+    }
+    String retained(Deck deck) =>
+        switch (retention(reviewsByDeck[deck.id] ?? const [])) {
+          final share? => '${(share * 100).round()}%',
+          null => '—',
+        };
+    if (decks.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Text('No decks yet.', style: TextStyle(color: t.muted)),
+      );
+    }
+    if (compact) {
+      return Column(
+        children: [
+          for (final (i, deck) in decks.indexed)
+            Container(
+              key: Key('stat-deck-${deck.id}'),
+              constraints: const BoxConstraints(minHeight: 46),
+              decoration: BoxDecoration(
+                border: i == decks.length - 1
+                    ? null
+                    : Border(bottom: BorderSide(color: t.border)),
+              ),
+              child: Row(
                 children: [
-                  for (var d = 0; d < 7; d++)
-                    SizedBox(
-                      height: _pitch,
-                      child: d.isEven && d < 6
-                          ? Text(
-                              _weekdays[d],
-                              style: const TextStyle(
-                                fontSize: 11,
-                                height: 1.1,
-                                color: AppColors.textMuted,
-                              ),
-                            )
-                          : null,
+                  Expanded(
+                    child: Text(
+                      deck.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w500),
                     ),
+                  ),
+                  Text(
+                    plural(deck.cards.length, 'card'),
+                    style: TextStyle(fontSize: 13, color: t.muted),
+                  ),
+                  SizedBox(
+                    width: 56,
+                    child: Text(
+                      retained(deck),
+                      textAlign: TextAlign.right,
+                      style: t.monoStyle(fontSize: 13, color: t.text),
+                    ),
+                  ),
                 ],
               ),
             ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  reverse: true,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                    child: Align(alignment: Alignment.centerLeft, child: grid),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            const Text(
-              'Less',
-              style: TextStyle(fontSize: 11, color: AppColors.textMuted),
-            ),
-            const SizedBox(width: 6),
-            for (final c in [_empty, ...ramp])
-              Padding(
-                padding: const EdgeInsets.only(right: _gap),
-                child: _swatch(c),
-              ),
-            const SizedBox(width: 3),
-            const Text(
-              'More',
-              style: TextStyle(fontSize: 11, color: AppColors.textMuted),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  int? _monthStartsIn(DateTime weekStart) {
-    for (var d = 0; d < 7; d++) {
-      final day = addDays(weekStart, d);
-      if (day.day == 1 && !day.isAfter(today)) return day.month;
+        ],
+      );
     }
-    return null;
-  }
-
-  Widget _cellAt(DateTime day, int max) {
-    if (day.isAfter(today)) return const SizedBox(width: _cell, height: _pitch);
-    final count = perDay[day] ?? 0;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: _gap),
-      child: Tooltip(
-        message:
-            '${count == 0 ? 'No reviews' : _plural(count, 'review')} · '
-            '${_date(day)}',
-        waitDuration: const Duration(milliseconds: 150),
-        child: _swatch(colorFor(count, max)),
-      ),
-    );
-  }
-
-  static Widget _swatch(Color color) => Container(
-    width: _cell,
-    height: _cell,
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(2.5),
-    ),
-  );
-}
-
-class _RatingBars extends StatelessWidget {
-  const _RatingBars({required this.counts});
-
-  final Map<Rating, int> counts;
-
-  static const _labels = {
-    Rating.again: 'Again',
-    Rating.hard: 'Hard',
-    Rating.good: 'Good',
-    Rating.easy: 'Easy',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final total = counts.values.fold(0, (a, b) => a + b);
-    final max = counts.values.fold(0, math.max);
-    return Column(
-      children: [
-        for (final r in Rating.values)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 52,
-                  child: Text(
-                    _labels[r]!,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Container(
-                    height: 10,
-                    alignment: Alignment.centerLeft,
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceRaised,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: FractionallySizedBox(
-                      widthFactor: max == 0 ? 0 : counts[r]! / max,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: AppColors.cool,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 92,
-                  child: Text(
-                    total == 0
-                        ? '0'
-                        : '${counts[r]} · ${(counts[r]! * 100 / total).round()}%',
-                    key: Key('rating-${r.name}'),
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+    return PlainTable(
+      key: const Key('stat-decks'),
+      minWidth: 480,
+      strongColumn: 2,
+      columns: const [
+        TableColumn('DECK', flex: 36),
+        TableColumn('CARDS', flex: 14, numeric: true),
+        TableColumn('RETAINED', flex: 18, numeric: true),
+        TableColumn('AVG INTERVAL', flex: 18, numeric: true),
+        TableColumn('DUE', flex: 14, numeric: true),
       ],
-    );
-  }
-}
-
-class _ForecastBars extends StatelessWidget {
-  const _ForecastBars({required this.counts, required this.today});
-
-  final List<int> counts;
-  final DateTime today;
-
-  static const _height = 96.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final max = counts.fold(0, math.max);
-    return Column(
-      children: [
-        SizedBox(
-          height: _height,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (var i = 0; i < counts.length; i++)
-                Expanded(
-                  child: Tooltip(
-                    message:
-                        '${_plural(counts[i], 'card')} · '
-                        '${i == 0 ? 'today (incl. overdue)' : _date(addDays(today, i))}',
-                    waitDuration: const Duration(milliseconds: 150),
-                    child: Container(
-                      color: Colors.transparent,
-                      alignment: Alignment.bottomCenter,
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: Container(
-                        height: max == 0
-                            ? 2
-                            : math.max(2, _height * counts[i] / max),
-                        decoration: BoxDecoration(
-                          color: counts[i] == 0
-                              ? AppColors.surfaceRaised
-                              : AppColors.cool,
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(4),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Container(height: 1, color: AppColors.border),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            for (var i = 0; i < counts.length; i++)
-              Expanded(
-                child: Text(
-                  i == 0
-                      ? 'Today'
-                      : i % 7 == 0
-                      ? _weekdays[addDays(today, i).weekday - 1]
-                      : '',
-                  maxLines: 1,
-                  overflow: TextOverflow.visible,
-                  softWrap: false,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ),
+      rows: [
+        for (final deck in decks)
+          [
+            deck.name,
+            '${deck.cards.length}',
+            retained(deck),
+            _averageInterval(deck),
+            '${dueByDeck[deck.id] ?? 0}',
           ],
-        ),
       ],
     );
+  }
+
+  static String _averageInterval(Deck deck) {
+    var total = 0;
+    var count = 0;
+    for (final c in deck.cards) {
+      final last = c.scheduling.lastReview;
+      if (last == null || c.scheduling.state != fsrs.State.review) continue;
+      total += c.due.difference(last).inDays;
+      count++;
+    }
+    return count == 0 ? '—' : '${(total / count).round()} d';
   }
 }

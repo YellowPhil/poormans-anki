@@ -96,18 +96,90 @@ void main() {
       });
       expect(p.reviewBudget, StudyPreferences.defaultReviewBudget);
       expect(p.newCardsPerDay, 0);
-      expect(p.daysOff, {'2026-12-24'});
+      expect(p.plannedDaysOff, [DayOffSpan(DateTime(2026, 12, 24))]);
       expect(p.isDayOff(DateTime(2026, 12, 24)), isTrue);
+    });
+
+    test('weekly and planned days off round-trip through JSON', () {
+      final p = const StudyPreferences().copyWith(
+        weeklyDaysOff: {DateTime.sunday, DateTime.saturday},
+        plannedDaysOff: [
+          DayOffSpan(DateTime(2026, 12, 24), DateTime(2027, 1, 2)),
+        ],
+      );
+      final json = p.toJson();
+      expect(json['weeklyDaysOff'], [6, 7]);
+      expect(json['plannedDaysOff'], [
+        {'from': '2026-12-24', 'to': '2027-01-02'},
+      ]);
+      expect((json['daysOff'] as List).length, 10);
+      final back = StudyPreferences.fromJson(json);
+      expect(back.weeklyDaysOff, {6, 7});
+      expect(back.plannedDaysOff, p.plannedDaysOff);
+      expect(back.toJson(), json);
+    });
+
+    test('planned spans prefer the span list over legacy dates', () {
+      final p = StudyPreferences.fromJson({
+        'plannedDaysOff': [
+          {'from': '2026-12-24', 'to': '2026-12-26'},
+          {'from': '2026-12-27'},
+          {'from': '2026-12-30', 'to': '2026-12-29'},
+          {'from': 'soon'},
+        ],
+        'daysOff': ['2026-01-01'],
+      });
+      expect(p.plannedDaysOff, [
+        DayOffSpan(DateTime(2026, 12, 24), DateTime(2026, 12, 27)),
+      ]);
+      expect(p.isDayOff(DateTime(2026, 1, 1)), isFalse);
+    });
+
+    test('overlapping and touching spans merge', () {
+      final merged = StudyPreferences.mergeSpans([
+        DayOffSpan(DateTime(2027, 3, 5), DateTime(2027, 3, 9)),
+        DayOffSpan(DateTime(2027, 3, 1), DateTime(2027, 3, 4)),
+        DayOffSpan(DateTime(2027, 3, 7)),
+        DayOffSpan(DateTime(2027, 3, 20)),
+      ]);
+      expect(merged, [
+        DayOffSpan(DateTime(2027, 3, 1), DateTime(2027, 3, 9)),
+        DayOffSpan(DateTime(2027, 3, 20)),
+      ]);
+      expect(
+        () => DayOffSpan(DateTime(2027, 3, 2), DateTime(2027, 3, 1)),
+        throwsArgumentError,
+      );
+    });
+
+    test('a week of only days off is dropped', () {
+      final p = StudyPreferences.fromJson({
+        'weeklyDaysOff': [1, 2, 3, 4, 5, 6, 7, 9],
+      });
+      expect(p.weeklyDaysOff, isEmpty);
+    });
+
+    test('studyDayFrom skips weekly and planned days off', () {
+      final p = const StudyPreferences().copyWith(
+        weeklyDaysOff: {DateTime.saturday, DateTime.sunday},
+        plannedDaysOff: [DayOffSpan(DateTime(2026, 12, 14))],
+      );
+      expect(p.studyDayFrom(DateTime(2026, 12, 11)), DateTime(2026, 12, 11));
+      expect(p.studyDayFrom(DateTime(2026, 12, 12)), DateTime(2026, 12, 15));
     });
 
     test('round-trips through op JSON', () {
       final op = PreferencesChanged(
         id: 'p',
         issuedAt: t0,
-        preferences: const StudyPreferences(
+        preferences: StudyPreferences(
           reviewBudget: 30,
           newCardsPerDay: 4,
-          daysOff: {'2026-12-31', '2026-12-24'},
+          weeklyDaysOff: const {DateTime.sunday},
+          plannedDaysOff: [
+            DayOffSpan(DateTime(2026, 12, 31)),
+            DayOffSpan(DateTime(2026, 12, 24)),
+          ],
         ),
       );
       expect(Op.fromJson(op.toJson()).toJson(), op.toJson());

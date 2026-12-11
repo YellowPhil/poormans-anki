@@ -56,6 +56,10 @@ class DecksNotifier extends AsyncNotifier<List<Deck>> {
     return store.view.card(cardId)!;
   }
 
+  Future<void> renameDeck(String deckId, String name) => _dispatch(
+    DeckRenamed(id: _newId(), issuedAt: _now(), deckId: deckId, name: name),
+  );
+
   Future<void> deleteDeck(String deckId) =>
       _dispatch(DeckDeleted(id: _newId(), issuedAt: _now(), deckId: deckId));
 
@@ -118,6 +122,21 @@ class DecksNotifier extends AsyncNotifier<List<Deck>> {
       preferences: preferences,
     ),
   );
+
+  Future<void> _preferencesUpdate = Future.value();
+
+  /// Applies [change] to the preferences as stored once every earlier update
+  /// has landed, so rapid toggles never overwrite each other.
+  Future<void> updatePreferences(
+    StudyPreferences Function(StudyPreferences stored) change,
+  ) {
+    final update = _preferencesUpdate.then((_) async {
+      final store = await _store();
+      await savePreferences(change(store.view.preferences));
+    });
+    _preferencesUpdate = update.catchError((Object _) {});
+    return update;
+  }
 
   Future<void> postponeCards(Map<String, DateTime> dueByCard) async {
     if (dueByCard.isEmpty) return;

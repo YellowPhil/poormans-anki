@@ -18,6 +18,7 @@ class StudyQueue {
     required this.reviewsLeft,
     required this.newCardsLeft,
     required this.backlogClearDays,
+    this.isDayOff = false,
   });
 
   factory StudyQueue.plan({
@@ -26,6 +27,7 @@ class StudyQueue {
     required StudyPreferences preferences,
     required CardScheduler scheduler,
     required DateTime now,
+    bool studyOnDayOff = false,
   }) {
     final dayEnd = studyDayEnd(now);
     final dayStart = dayEnd.subtract(const Duration(days: 1));
@@ -97,17 +99,27 @@ class StudyQueue {
     });
 
     int byDue(Flashcard a, Flashcard b) => a.due.compareTo(b.due);
-    final spare = preferences.reviewBudget - upcomingWeek / 7;
+    final studyDay = studyDayOf(now);
+    final studyDaysNextWeek = [
+      for (var i = 1; i <= 7; i++)
+        DateTime(studyDay.year, studyDay.month, studyDay.day + i),
+    ].where((d) => !preferences.isDayOff(d)).length;
+    final spare =
+        (preferences.reviewBudget * studyDaysNextWeek - upcomingWeek) / 7;
+    final resting = preferences.isDayOff(studyDay) && !studyOnDayOff;
     return StudyQueue(
-      cards: [
-        ...learningNow..sort(byDue),
-        ...today,
-        ...unseen.take(newCardsLeft),
-        ...learningAhead..sort(byDue),
-      ],
+      cards: resting
+          ? const []
+          : [
+              ...learningNow..sort(byDue),
+              ...today,
+              ...unseen.take(newCardsLeft),
+              ...learningAhead..sort(byDue),
+            ],
       backlog: backlog,
-      reviewsLeft: reviewsLeft - today.length,
-      newCardsLeft: newCardsLeft,
+      reviewsLeft: resting ? 0 : reviewsLeft - today.length,
+      newCardsLeft: resting ? 0 : newCardsLeft,
+      isDayOff: resting,
       backlogClearDays: backlog.isEmpty
           ? 0
           : spare <= 0
@@ -131,6 +143,10 @@ class StudyQueue {
 
   /// Today's session in study order.
   final List<Flashcard> cards;
+
+  /// Today is a day off and the user has not chosen to study anyway; [cards]
+  /// is empty and due cards wait for the next study day.
+  final bool isDayOff;
 
   /// Review cards due today beyond the budget, in priority order.
   final List<Flashcard> backlog;
