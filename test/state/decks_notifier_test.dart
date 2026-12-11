@@ -82,7 +82,10 @@ void main() {
     expect(added.due, later);
     final saved = (await persistedDecks(store)).single;
     expect(saved.cards.map((c) => c.front), ['f', 'q']);
-    expect(container.read(dueCardsProvider).map((c) => c.front), ['f', 'q']);
+    expect(container.read(studyQueueProvider).cards.map((c) => c.front), [
+      'f',
+      'q',
+    ]);
   });
 
   test(
@@ -91,11 +94,11 @@ void main() {
       final store = await oneCard();
       final container = makeContainer(store);
       await container.read(decksProvider.future);
-      final card = container.read(dueCardsProvider).single;
+      final card = container.read(studyQueueProvider).cards.single;
 
       await container.read(decksProvider.notifier).rateCard(card, Rating.easy);
 
-      expect(container.read(dueCardsProvider), isEmpty);
+      expect(container.read(studyQueueProvider).cards, isEmpty);
       final saved = (await persistedDecks(store)).single.cards.single;
       expect(saved.due.isAfter(now), isTrue);
       expect(await persistedRatings(store), [Rating.easy]);
@@ -108,11 +111,11 @@ void main() {
       final store = await oneCard();
       final container = makeContainer(store);
       await container.read(decksProvider.future);
-      final card = container.read(dueCardsProvider).single;
+      final card = container.read(studyQueueProvider).cards.single;
 
       await container.read(decksProvider.notifier).rateCard(card, Rating.again);
 
-      final due = container.read(dueCardsProvider);
+      final due = container.read(studyQueueProvider).cards;
       expect(due.map((c) => c.id), ['c1']);
       expect(due.single.due.isAfter(now), isTrue);
     },
@@ -131,7 +134,7 @@ void main() {
 
     final later = container.read(allCardsProvider).single;
     expect(later.scheduling.state, fsrs.State.review);
-    expect(container.read(dueCardsProvider), isEmpty);
+    expect(container.read(studyQueueProvider).cards, isEmpty);
   });
 
   test('allCardsProvider flattens every deck', () async {

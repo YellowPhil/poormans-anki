@@ -35,7 +35,7 @@ class _MobileReviewState extends ConsumerState<MobileReview> {
   Widget build(BuildContext context) {
     final decks = ref.watch(decksProvider);
     final due = [
-      for (final c in ref.watch(dueCardsProvider))
+      for (final c in ref.watch(studyQueueProvider).cards)
         if (widget.deckId == null || c.deckId == widget.deckId) c,
     ];
     final done = _rated.length;

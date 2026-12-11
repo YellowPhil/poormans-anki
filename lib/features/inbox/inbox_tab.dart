@@ -8,6 +8,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/card_face.dart';
 import '../../widgets/key_cap.dart';
 import '../deck/card_menu.dart';
+import '../study_plan/study_plan_dialog.dart';
 
 /// [deckId] null reviews every deck.
 class InboxTab extends ConsumerWidget {
@@ -24,8 +25,9 @@ class InboxTab extends ConsumerWidget {
     if (decks.hasError) {
       return Center(child: Text('Failed to load decks: ${decks.error}'));
     }
+    final queue = ref.watch(studyQueueProvider);
     final due = [
-      for (final c in ref.watch(dueCardsProvider))
+      for (final c in queue.cards)
         if (deckId == null || c.deckId == deckId) c,
     ];
     if (due.isEmpty) {
@@ -41,13 +43,26 @@ class InboxTab extends ConsumerWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-                child: Text(
-                  '${due.length} due',
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textMuted,
-                  ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (queue.backlog.isNotEmpty)
+                      TextButton(
+                        key: const Key('inbox-backlog'),
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (_) => const StudyPlanDialog(),
+                        ),
+                        child: Text('${queue.backlog.length} in backlog'),
+                      ),
+                    Text(
+                      '${due.length} today',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Expanded(

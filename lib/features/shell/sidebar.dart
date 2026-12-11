@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../state/navigation.dart';
 import '../../state/providers.dart';
 import '../../sync/account.dart';
+import '../study_plan/study_plan_dialog.dart';
 import '../../sync/sync_service.dart';
 import '../../theme/app_theme.dart';
 import '../add/new_deck_dialog.dart';
@@ -35,8 +36,10 @@ class Sidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final decks = ref.watch(decksProvider).value ?? const [];
-    final dueByDeck = ref.watch(dueCountByDeckProvider);
-    final totalDue = ref.watch(dueCardsProvider).length;
+    final dueByDeck = ref.watch(queuedCountByDeckProvider);
+    final queue = ref.watch(studyQueueProvider);
+    final totalDue = queue.cards.length;
+    final backlog = queue.backlog.length;
     final current = ref.watch(destinationProvider);
     return Container(
       color: AppColors.sidebar,
@@ -74,6 +77,16 @@ class Sidebar extends ConsumerWidget {
             count: totalDue,
             selected: current is InboxDestination && current.deckId == null,
             onTap: () => _go(context, ref, const InboxDestination()),
+          ),
+          NavItem(
+            key: const Key('sidebar-study-plan'),
+            icon: Icons.tune_rounded,
+            label: 'Study plan',
+            count: backlog,
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (_) => const StudyPlanDialog(),
+            ),
           ),
           const Padding(
             padding: EdgeInsets.fromLTRB(12, 28, 12, 8),

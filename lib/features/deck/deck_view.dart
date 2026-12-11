@@ -105,7 +105,7 @@ class _DeckViewState extends ConsumerState<DeckView> {
         .firstOrNull;
     if (deck == null) return const Center(child: Text('Deck not found'));
     final compact = MediaQuery.sizeOf(context).width < sidebarBreakpoint;
-    final due = ref.watch(dueCountByDeckProvider)[deck.id] ?? 0;
+    final due = ref.watch(queuedCountByDeckProvider)[deck.id] ?? 0;
     final needle = _search.text.trim().toLowerCase();
     final cards = [
       for (final c in deck.cards)

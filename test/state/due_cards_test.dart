@@ -51,24 +51,24 @@ void main() {
       dayRolloverHour,
     ).subtract(const Duration(minutes: 1));
     container.read(nowProvider.notifier).refresh();
-    expect(container.read(dueCardsProvider), isEmpty);
+    expect(container.read(studyQueueProvider).cards, isEmpty);
 
     clock = clock.add(const Duration(minutes: 1));
     container.read(nowProvider.notifier).refresh();
     expect(due.isAfter(clock), isTrue);
-    expect(container.read(dueCardsProvider).map((c) => c.id), ['c1']);
+    expect(container.read(studyQueueProvider).cards.map((c) => c.id), ['c1']);
   });
 
   test('due list follows the clock without a collection change', () async {
     final container = makeContainer(await easyReviewed());
     await container.read(decksProvider.future);
-    expect(container.read(dueCardsProvider), isEmpty);
+    expect(container.read(studyQueueProvider).cards, isEmpty);
 
     clock = container.read(allCardsProvider).single.due;
-    expect(container.read(dueCardsProvider), isEmpty);
+    expect(container.read(studyQueueProvider).cards, isEmpty);
 
     container.read(nowProvider.notifier).refresh();
-    expect(container.read(dueCardsProvider).map((c) => c.id), ['c1']);
+    expect(container.read(studyQueueProvider).cards.map((c) => c.id), ['c1']);
   });
 
   test('cards due now precede learn-ahead cards', () async {
@@ -81,11 +81,12 @@ void main() {
     final container = makeContainer(store);
     await container.read(decksProvider.future);
     final ahead = container
-        .read(dueCardsProvider)
+        .read(studyQueueProvider)
+        .cards
         .firstWhere((c) => c.id == 'ahead');
     await container.read(decksProvider.notifier).rateCard(ahead, Rating.again);
 
-    final due = container.read(dueCardsProvider);
+    final due = container.read(studyQueueProvider).cards;
     expect(due.map((c) => c.id), ['now', 'ahead']);
     expect(due.last.scheduling.state, fsrs.State.learning);
     expect(due.last.due.isAfter(clock), isTrue);

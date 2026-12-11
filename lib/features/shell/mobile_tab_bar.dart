@@ -11,7 +11,7 @@ class MobileTabBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(destinationProvider);
-    final due = ref.watch(dueCardsProvider).length;
+    final due = ref.watch(studyQueueProvider).cards.length;
     void go(Destination d) => ref.read(destinationProvider.notifier).go(d);
     return Container(
       decoration: const BoxDecoration(

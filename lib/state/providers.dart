@@ -2,13 +2,12 @@ import 'dart:async';
 
 import 'package:anki_core/anki_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fsrs/fsrs.dart' as fsrs;
 import 'package:uuid/uuid.dart';
 
 import '../data/collection_store.dart';
 import '../storage/file_store.dart';
 import 'decks_notifier.dart';
-import 'study_day.dart';
+import 'study_queue.dart';
 
 /// Must be overridden at the root `ProviderScope`; there is no default backend.
 final fileStoreProvider = Provider<FileStore>(
@@ -50,8 +49,6 @@ final allCardsProvider = Provider<List<Flashcard>>((ref) {
   return [for (final d in decks) ...d.cards];
 });
 
-const learnAheadWindow = Duration(minutes: 20);
-
 /// Wall time for due-ness, re-read every [tick] and on [refresh]: derived
 /// providers otherwise recompute only on collection changes and go stale.
 class NowNotifier extends Notifier<DateTime> {
@@ -70,35 +67,26 @@ class NowNotifier extends Notifier<DateTime> {
 
 final nowProvider = NotifierProvider<NowNotifier, DateTime>(NowNotifier.new);
 
-/// Review cards due before the current study day ends ([studyDayEnd]), plus
-/// learning/relearning cards due within [learnAheadWindow] so a card rated
-/// Again stays in the session. Cards due now come first, learn-ahead last.
-final dueCardsProvider = Provider<List<Flashcard>>((ref) {
-  final now = ref.watch(nowProvider);
-  final horizon = now.add(learnAheadWindow);
-  final dayEnd = studyDayEnd(now);
-  int rank(Flashcard c) => !c.due.isAfter(now)
-      ? 0
-      : c.scheduling.state == fsrs.State.review
-      ? 1
-      : 2;
-  final due = [
-    for (final c in ref.watch(allCardsProvider))
-      if (c.scheduling.state == fsrs.State.review
-          ? c.due.isBefore(dayEnd)
-          : !c.due.isAfter(horizon))
-        c,
-  ];
-  due.sort((a, b) {
-    final byRank = rank(a).compareTo(rank(b));
-    return byRank != 0 ? byRank : a.due.compareTo(b.due);
-  });
-  return due;
+final studyPreferencesProvider = Provider<StudyPreferences>((ref) {
+  ref.watch(decksProvider);
+  return ref.watch(collectionStoreProvider).value?.view.preferences ??
+      const StudyPreferences();
 });
 
-final dueCountByDeckProvider = Provider<Map<String, int>>((ref) {
+final studyQueueProvider = Provider<StudyQueue>((ref) {
+  if (!ref.watch(decksProvider).hasValue) return StudyQueue.empty;
+  return StudyQueue.plan(
+    cards: ref.watch(allCardsProvider),
+    reviews: ref.watch(reviewsProvider),
+    preferences: ref.watch(studyPreferencesProvider),
+    scheduler: ref.watch(schedulerProvider),
+    now: ref.watch(nowProvider),
+  );
+});
+
+final queuedCountByDeckProvider = Provider<Map<String, int>>((ref) {
   final counts = <String, int>{};
-  for (final c in ref.watch(dueCardsProvider)) {
+  for (final c in ref.watch(studyQueueProvider).cards) {
     counts.update(c.deckId, (n) => n + 1, ifAbsent: () => 1);
   }
   return counts;

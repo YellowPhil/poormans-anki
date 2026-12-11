@@ -71,7 +71,7 @@ void main() {
     await tester.pumpWidget(harness(store, const InboxTab()));
     await tester.pumpAndSettle();
 
-    expect(find.text('2 due'), findsOneWidget);
+    expect(find.text('2 today'), findsOneWidget);
   });
 
   testWidgets('renders front and back as markdown', (tester) async {
