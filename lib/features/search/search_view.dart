@@ -8,7 +8,7 @@ import '../../theme/design_tokens.dart';
 import '../../widgets/app_icons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/pressable.dart';
-import '../deck/card_detail.dart';
+import '../deck/card_editor.dart';
 import '../deck/card_status.dart';
 import '../deck/status_glyph.dart';
 import 'collection_search.dart';
@@ -31,10 +31,7 @@ class _SearchViewState extends ConsumerState<SearchView> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final decks = ref.watch(decksProvider).value ?? const <Deck>[];
-    final deckNames = {for (final d in decks) d.id: d.name};
     final query = _query.trim();
-    final found = searchCollection(decks, query);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -93,91 +90,106 @@ class _SearchViewState extends ConsumerState<SearchView> {
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            children: [
-              if (found.decks.isNotEmpty) ...[
-                SectionLabel(
-                  found.decks.length == 1
-                      ? '1 deck'
-                      : '${found.decks.length} decks',
-                  padding: const EdgeInsets.only(top: 18, bottom: 2),
-                ),
-                for (final (i, d) in found.decks.indexed)
-                  ListRow(
-                    bleed: 20,
-                    last: i == found.decks.length - 1,
-                    onTap: () => _go(DeckDestination(d.id)),
-                    child: Row(
-                      children: [
-                        Icon(AppIcons.deck, size: 16, color: t.muted),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            d.name,
-                            style: const TextStyle(fontWeight: FontWeight.w500),
-                          ),
-                        ),
-                        Icon(AppIcons.chevron, size: 16, color: t.muted),
-                      ],
-                    ),
-                  ),
-              ],
-              if (query.isNotEmpty)
-                SectionLabel(
-                  found.cards.length == 1
-                      ? '1 card'
-                      : '${found.cards.length} cards',
-                  padding: const EdgeInsets.only(top: 18, bottom: 2),
-                ),
-              for (final (i, c) in found.cards.indexed)
-                ListRow(
-                  key: Key('search-hit-${c.id}'),
-                  bleed: 20,
-                  last: i == found.cards.length - 1,
-                  onTap: () => showCardDetail(
-                    context,
-                    card: c,
-                    deckName: deckNames[c.deckId] ?? '',
-                  ),
-                  child: Row(
-                    children: [
-                      StatusGlyph(cardStatus(c).phase),
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Text(
-                          c.front,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          c.back,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: t.muted),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        deckNames[c.deckId] ?? '',
-                        style: TextStyle(fontSize: 12, color: t.muted),
-                      ),
-                    ],
-                  ),
-                ),
-              if (query.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                DashedTile(
-                  key: const Key('search-new-card'),
-                  label: 'New card “$query”',
-                  onTap: () => _go(AddDestination(front: query)),
-                ),
-              ],
-            ],
+            children: [SearchHits(query: query)],
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// Matching decks, matching cards and a tile that starts a card from the
+/// query; lays out unscrolled so the host list owns the scrolling.
+class SearchHits extends ConsumerWidget {
+  const SearchHits({super.key, required this.query});
+
+  final String query;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.tokens;
+    final decks = ref.watch(decksProvider).value ?? const <Deck>[];
+    final deckNames = {for (final d in decks) d.id: d.name};
+    final found = searchCollection(decks, query);
+    void go(Destination destination) =>
+        ref.read(destinationProvider.notifier).go(destination);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (found.decks.isNotEmpty) ...[
+          SectionLabel(
+            found.decks.length == 1 ? '1 deck' : '${found.decks.length} decks',
+            padding: const EdgeInsets.only(top: 18, bottom: 2),
+          ),
+          for (final (i, d) in found.decks.indexed)
+            ListRow(
+              bleed: 20,
+              last: i == found.decks.length - 1,
+              onTap: () => go(DeckDestination(d.id)),
+              child: Row(
+                children: [
+                  Icon(AppIcons.deck, size: 16, color: t.muted),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      d.name,
+                      style: const TextStyle(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  Icon(AppIcons.chevron, size: 16, color: t.muted),
+                ],
+              ),
+            ),
+        ],
+        if (query.isNotEmpty)
+          SectionLabel(
+            found.cards.length == 1 ? '1 card' : '${found.cards.length} cards',
+            padding: const EdgeInsets.only(top: 18, bottom: 2),
+          ),
+        for (final (i, c) in found.cards.indexed)
+          ListRow(
+            key: Key('search-hit-${c.id}'),
+            bleed: 20,
+            last: i == found.cards.length - 1,
+            onTap: () => showCardEditor(context, c),
+            child: Row(
+              children: [
+                StatusGlyph(cardStatus(c).phase),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    c.front,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w500),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    c.back,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: t.muted),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  deckNames[c.deckId] ?? '',
+                  style: TextStyle(fontSize: 12, color: t.muted),
+                ),
+              ],
+            ),
+          ),
+        if (query.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          DashedTile(
+            key: const Key('search-new-card'),
+            label: 'New card “$query”',
+            onTap: () => go(AddDestination(front: query)),
+          ),
+        ],
       ],
     );
   }

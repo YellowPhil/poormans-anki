@@ -10,6 +10,7 @@ import '../../widgets/app_icons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/pressable.dart';
 import '../add/card_fields.dart';
+import 'card_menu.dart';
 
 /// Phones push a full-screen page; wider layouts open a window.
 Future<void> showCardEditor(BuildContext context, Flashcard card) {
@@ -64,6 +65,11 @@ class _CardEditorState extends ConsumerState<CardEditor> {
 
   void _cancel() => Navigator.of(context).pop();
 
+  Future<void> _remove() async {
+    if (!await removeCardAfterConfirm(context, ref, widget.card)) return;
+    if (mounted) Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -100,6 +106,36 @@ class _CardEditorState extends ConsumerState<CardEditor> {
                   radius: 16,
                   expand: true,
                 ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Row(
+                children: [
+                  Icon(AppIcons.deck, size: 14, color: t.muted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      deckName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: t.muted),
+                    ),
+                  ),
+                  Pressable(
+                    key: const Key('card-editor-remove'),
+                    onTap: _remove,
+                    builder: (_, _) => Container(
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
+                      child: Text(
+                        'Remove card',
+                        style: TextStyle(fontSize: 15, color: t.danger),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

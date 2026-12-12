@@ -97,4 +97,38 @@ void main() {
     expect(find.text('2 due'), findsOneWidget);
     expect(find.byKey(const Key('new-deck-tile')), findsOneWidget);
   });
+
+  testWidgets('decks search filters in place and clears back to the list', (
+    tester,
+  ) async {
+    final store = await storeWith([spanish, capitals]);
+    await tester.pumpWidget(harness(store, const DecksView()));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('decks-search')), 'hol');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('search-hit-c3')), findsOneWidget);
+    expect(find.byKey(const Key('new-deck-tile')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('decks-search-clear')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('search-hit-c3')), findsNothing);
+    expect(find.text('Capitals'), findsOneWidget);
+  });
+
+  testWidgets('typing a name into the new deck row creates the deck', (
+    tester,
+  ) async {
+    final store = await storeWith([spanish]);
+    await tester.pumpWidget(harness(store, const DecksView()));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('new-deck-tile')), 'Verbs');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verbs'), findsOneWidget);
+  });
 }

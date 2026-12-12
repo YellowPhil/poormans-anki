@@ -212,7 +212,8 @@ class _DeckViewState extends ConsumerState<DeckView> {
         onBack: () => _go(const DecksDestination()),
         onSearch: () => _go(const SearchDestination()),
         onReview: _review,
-        onRename: () => _rename(deck),
+        onRenamed: (name) =>
+            ref.read(decksProvider.notifier).renameDeck(deck.id, name),
         onImport: _import,
         onDelete: () => _delete(deck, compact: true),
       );
@@ -835,7 +836,7 @@ class _MobileDeck extends ConsumerWidget {
     required this.onBack,
     required this.onSearch,
     required this.onReview,
-    required this.onRename,
+    required this.onRenamed,
     required this.onImport,
     required this.onDelete,
   });
@@ -849,7 +850,7 @@ class _MobileDeck extends ConsumerWidget {
   final VoidCallback onBack;
   final VoidCallback onSearch;
   final VoidCallback onReview;
-  final VoidCallback onRename;
+  final ValueChanged<String> onRenamed;
   final VoidCallback onImport;
   final VoidCallback onDelete;
 
@@ -866,11 +867,6 @@ class _MobileDeck extends ConsumerWidget {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SheetAction(
-            key: const Key('rename-deck-button'),
-            label: 'Rename',
-            onTap: () => run(onRename),
-          ),
           SheetAction(
             key: const Key('import-button'),
             label: 'Import cards…',
@@ -898,6 +894,7 @@ class _MobileDeck extends ConsumerWidget {
       children: [
         MobileHeader(
           title: deck.name,
+          titleWidget: _DeckNameField(name: deck.name, onRenamed: onRenamed),
           onBack: onBack,
           backLabel: 'All decks',
           trailing: [
@@ -911,7 +908,7 @@ class _MobileDeck extends ConsumerWidget {
             Pressable(
               key: const Key('deck-menu'),
               onTap: () => _openMenu(context),
-              semanticLabel: 'Deck actions: rename, import, delete',
+              semanticLabel: 'Deck actions: import, delete',
               builder: (_, _) => const SizedBox.square(
                 dimension: 44,
                 child: Center(child: MoreGlyph()),
@@ -963,11 +960,7 @@ class _MobileDeck extends ConsumerWidget {
                         minHeight: 58,
                         bleed: 20,
                         last: i == cards.length - 1,
-                        onTap: () => showCardDetail(
-                          context,
-                          card: card,
-                          deckName: deck.name,
-                        ),
+                        onTap: () => showCardEditor(context, card),
                         child: Row(
                           children: [
                             StatusGlyph(cardStatus(card).phase),
@@ -1024,6 +1017,70 @@ class _MobileDeck extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The phone deck title, renamed by typing into it: Done saves, leaving the
+/// field without Done restores the stored name.
+class _DeckNameField extends StatefulWidget {
+  const _DeckNameField({required this.name, required this.onRenamed});
+
+  final String name;
+  final ValueChanged<String> onRenamed;
+
+  @override
+  State<_DeckNameField> createState() => _DeckNameFieldState();
+}
+
+class _DeckNameFieldState extends State<_DeckNameField> {
+  late final _typed = TextEditingController(text: widget.name);
+  late final _focus = FocusNode()..addListener(_restoreWhenBlurred);
+
+  @override
+  void didUpdateWidget(_DeckNameField old) {
+    super.didUpdateWidget(old);
+    if (!_focus.hasFocus) _typed.text = widget.name;
+  }
+
+  @override
+  void dispose() {
+    _typed.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _restoreWhenBlurred() {
+    if (!_focus.hasFocus) _typed.text = widget.name;
+  }
+
+  void _rename(String typed) {
+    final name = typed.trim();
+    if (name.isNotEmpty && name != widget.name) widget.onRenamed(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Semantics(
+      label: 'Deck name',
+      textField: true,
+      child: TextField(
+        key: const Key('deck-title-field'),
+        controller: _typed,
+        focusNode: _focus,
+        maxLines: 1,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        onSubmitted: _rename,
+        style: TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w600,
+          letterSpacing: t.tracking(-0.2),
+          color: t.text,
+        ),
+        decoration: borderlessInput(),
+      ),
     );
   }
 }
