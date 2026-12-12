@@ -242,8 +242,8 @@ class WeekdayToggles extends StatelessWidget {
   }
 }
 
-/// Weekly toggles, planned spans and the typed From/To form, saving each
-/// change straight to the synced preferences.
+/// Weekly toggles and planned spans, saving each change straight to the
+/// synced preferences. Phones pick a span in a calendar; desktop types it.
 class DaysOffEditor extends ConsumerStatefulWidget {
   const DaysOffEditor({super.key, required this.compact});
 
@@ -294,6 +294,22 @@ class _DaysOffEditorState extends ConsumerState<DaysOffEditor> {
     if (canAutofocusFields) _fromFocus.requestFocus();
   }
 
+  Future<void> _pickSpan(DateTime today) async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: today,
+      lastDate: DateTime(today.year + 3, 12, 31),
+      helpText: 'Days off',
+      saveText: 'Add',
+    );
+    if (picked == null) return;
+    final span = DayOffSpan(picked.start, picked.end);
+    await _update(
+      (stored) =>
+          stored.copyWith(plannedDaysOff: [...stored.plannedDaysOff, span]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -324,12 +340,9 @@ class _DaysOffEditorState extends ConsumerState<DaysOffEditor> {
     ];
     final addButton = AppButton(
       key: const Key('day-off-add'),
-      label: compact ? 'Add dates' : 'Add',
-      keyLabel: compact ? null : '↵',
-      height: compact ? 46 : 38,
-      radius: compact ? 12 : 8,
-      fontSize: compact ? 15 : 14,
-      expand: compact,
+      label: 'Add',
+      keyLabel: '↵',
+      height: 38,
       onPressed: () => _add(today),
     );
     final plannedRows = [
@@ -425,24 +438,21 @@ class _DaysOffEditorState extends ConsumerState<DaysOffEditor> {
                 )
               : Column(children: plannedRows),
         SizedBox(height: compact ? 10 : 6),
-        DashedBorder(
-          radius: compact ? 14 : 10,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (compact) ...[
-                  Row(
-                    children: [
-                      Expanded(child: fields[0]),
-                      const SizedBox(width: 10),
-                      Expanded(child: fields[1]),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  addButton,
-                ] else
+        if (compact)
+          DashedTile(
+            key: const Key('day-off-pick'),
+            label: 'Add dates',
+            radius: 14,
+            onTap: () => _pickSpan(today),
+          )
+        else
+          DashedBorder(
+            radius: 10,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
@@ -453,18 +463,18 @@ class _DaysOffEditorState extends ConsumerState<DaysOffEditor> {
                       addButton,
                     ],
                   ),
-                const SizedBox(height: 10),
-                Text(
-                  _error ?? 'Type a date. Leave “To” empty for a single day.',
-                  key: const Key('day-off-message'),
-                  style: muted.copyWith(
-                    color: _error == null ? null : t.danger,
+                  const SizedBox(height: 10),
+                  Text(
+                    _error ?? 'Type a date. Leave “To” empty for a single day.',
+                    key: const Key('day-off-message'),
+                    style: muted.copyWith(
+                      color: _error == null ? null : t.danger,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
         if (compact && next != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 18, 0, 0),
