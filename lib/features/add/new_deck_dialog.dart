@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../theme/design_tokens.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/chrome.dart';
+import '../../widgets/soft_keyboard.dart';
 
 Future<String?> showNewDeckDialog(BuildContext context) =>
     _showDeckName(context, const NewDeckDialog());
@@ -99,8 +100,10 @@ class _NewDeckDialogState extends State<NewDeckDialog> {
             TextField(
               key: const Key('deck-name-field'),
               controller: _name,
-              autofocus: true,
-              style: TextStyle(fontSize: 15, color: t.text),
+              autofocus: canAutofocusFields,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.done,
+              style: TextStyle(fontSize: typedFontSize(15), color: t.text),
               decoration: const InputDecoration(isDense: true),
               onSubmitted: (_) => _submit(),
             ),

@@ -12,6 +12,7 @@ import '../deck/card_detail.dart';
 import '../deck/card_status.dart';
 import '../deck/status_glyph.dart';
 import 'collection_search.dart';
+import '../../widgets/soft_keyboard.dart';
 
 /// Phone search page; Cancel returns to Decks.
 class SearchView extends ConsumerStatefulWidget {
@@ -61,10 +62,11 @@ class _SearchViewState extends ConsumerState<SearchView> {
                       Expanded(
                         child: TextField(
                           key: const Key('search-field'),
-                          autofocus: true,
+                          autofocus: canAutofocusFields,
+                          autocorrect: false,
                           textInputAction: TextInputAction.search,
                           style: const TextStyle(fontSize: 16),
-                          decoration: InputDecoration.collapsed(
+                          decoration: borderlessInput(
                             hintText: 'Search cards and decks',
                             hintStyle: TextStyle(fontSize: 16, color: t.muted),
                           ),

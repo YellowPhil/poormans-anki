@@ -5,6 +5,7 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="description" content="Spaced-repetition flashcards.">
   <meta name="theme-color" content="#1C1C1C">
   <meta name="color-scheme" content="dark">
@@ -20,10 +21,27 @@
   <title>Poormans Anki</title>
   <link rel="manifest" href="manifest.json">
   <style>
-    html, body { background: #1C1C1C; margin: 0; height: 100%; overscroll-behavior: none; }
+    html, body { background: #1C1C1C; margin: 0; height: 100%; overscroll-behavior: none; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
   </style>
 </head>
 <body>
+  <script>
+    // The engine replaces the viewport tag with one that allows 5x zoom, and
+    // iOS Safari then zooms into focused fields and on double taps without
+    // ever zooming back out.
+    (function () {
+      var locked = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+      function lock() {
+        document.querySelectorAll('meta[name="viewport"]').forEach(function (tag) {
+          if (tag.getAttribute('content') !== locked) tag.setAttribute('content', locked);
+        });
+      }
+      new MutationObserver(lock).observe(document.head, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['content'],
+      });
+      lock();
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

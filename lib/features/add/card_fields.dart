@@ -5,6 +5,7 @@ import '../../theme/design_tokens.dart';
 import '../../widgets/app_icons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/dashed_divider.dart';
+import '../../widgets/soft_keyboard.dart';
 
 /// Owns the front/back controllers and focus of one editor; the host decides
 /// what saving means.
@@ -75,7 +76,8 @@ class CardFields extends StatelessWidget {
         key: key,
         controller: controller,
         focusNode: focus,
-        autofocus: first && autofocus,
+        autofocus: first && autofocus && canAutofocusFields,
+        textCapitalization: TextCapitalization.sentences,
         maxLines: expand ? null : 4,
         minLines: expand ? null : 2,
         expands: expand,
@@ -86,7 +88,7 @@ class CardFields extends StatelessWidget {
           letterSpacing: t.tracking(fontSize > 22 ? -0.3 : -0.2),
           color: t.text,
         ),
-        decoration: InputDecoration.collapsed(
+        decoration: borderlessInput(
           hintText: hint,
           hintStyle: TextStyle(color: t.muted, fontSize: fontSize),
         ),

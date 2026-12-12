@@ -12,6 +12,7 @@ import '../../widgets/dashed_divider.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/pressable.dart';
 import 'plan_days.dart';
+import '../../widgets/soft_keyboard.dart';
 
 const daysOffEffect =
     'Cards due on a day off move to the next study day. '
@@ -290,7 +291,7 @@ class _DaysOffEditorState extends ConsumerState<DaysOffEditor> {
     );
     _from.clear();
     _to.clear();
-    _fromFocus.requestFocus();
+    if (canAutofocusFields) _fromFocus.requestFocus();
   }
 
   @override
@@ -497,14 +498,14 @@ class _DateField extends StatelessWidget {
     children: [
       SectionLabel(label, padding: const EdgeInsets.only(bottom: 6)),
       SizedBox(
-        height: 38,
+        height: hasSoftKeyboard ? 42 : 38,
         child: TextField(
           controller: controller,
           focusNode: focusNode,
-          keyboardType: TextInputType.datetime,
+          autocorrect: false,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => onSubmitted(),
-          style: const TextStyle(fontSize: 14),
+          style: TextStyle(fontSize: typedFontSize(14)),
           decoration: InputDecoration(
             hintText: hint,
             isDense: true,

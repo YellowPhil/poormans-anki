@@ -98,6 +98,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
             TextField(
               key: const Key('import-separator'),
               controller: _separator,
+              autocorrect: false,
               decoration: const InputDecoration(
                 labelText: 'Card separator',
                 helperText: 'Front and back are split by a --- line',

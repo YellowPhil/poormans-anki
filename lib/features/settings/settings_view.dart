@@ -323,6 +323,7 @@ class _NumberSheetState extends State<_NumberSheet> {
           controller: _value,
           label: widget.label,
           autofocus: true,
+          onSubmitted: _save,
         ),
         const SizedBox(width: 12),
         Expanded(

@@ -15,6 +15,7 @@ import '../deck/card_status.dart';
 import '../deck/new_card_dialog.dart';
 import '../deck/status_glyph.dart';
 import 'collection_search.dart';
+import '../../widgets/soft_keyboard.dart';
 
 /// Desktop ⌘K window over the current page.
 Future<void> showSearchPalette(BuildContext context) =>
@@ -221,7 +222,7 @@ class _SearchPaletteState extends ConsumerState<SearchPalette> {
                       controller: _query,
                       autofocus: true,
                       style: const TextStyle(fontSize: 16),
-                      decoration: InputDecoration.collapsed(
+                      decoration: borderlessInput(
                         hintText: 'Search cards, decks and actions',
                         hintStyle: TextStyle(fontSize: 16, color: t.muted),
                       ),

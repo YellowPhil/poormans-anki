@@ -21,6 +21,7 @@ import 'card_status.dart';
 import 'import_dialog.dart';
 import 'new_card_dialog.dart';
 import 'status_glyph.dart';
+import '../../widgets/soft_keyboard.dart';
 
 enum DeckFilter {
   all('All'),
@@ -486,10 +487,15 @@ class _FilterBar extends StatelessWidget {
                         key: const Key('deck-search'),
                         controller: search,
                         focusNode: searchFocus,
-                        style: const TextStyle(fontSize: 13),
-                        decoration: InputDecoration.collapsed(
+                        autocorrect: false,
+                        textInputAction: TextInputAction.search,
+                        style: TextStyle(fontSize: typedFontSize(13)),
+                        decoration: borderlessInput(
                           hintText: 'Search this deck',
-                          hintStyle: TextStyle(fontSize: 13, color: t.muted),
+                          hintStyle: TextStyle(
+                            fontSize: typedFontSize(13),
+                            color: t.muted,
+                          ),
                         ),
                         onSubmitted: (_) => onSearchDone(),
                       ),
@@ -548,7 +554,7 @@ class _QuickAddState extends ConsumerState<_QuickAdd> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    InputDecoration hint(String text) => InputDecoration.collapsed(
+    InputDecoration hint(String text) => borderlessInput(
       hintText: text,
       hintStyle: TextStyle(color: t.muted),
     );

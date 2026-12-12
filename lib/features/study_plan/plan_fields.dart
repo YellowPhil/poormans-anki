@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/design_tokens.dart';
+import '../../widgets/soft_keyboard.dart';
 
 class PlanNumberField extends StatelessWidget {
   const PlanNumberField({
@@ -10,12 +11,14 @@ class PlanNumberField extends StatelessWidget {
     required this.controller,
     required this.label,
     this.onChanged,
+    this.onSubmitted,
     this.autofocus = false,
   });
 
   final TextEditingController controller;
   final String label;
   final ValueChanged<String>? onChanged;
+  final VoidCallback? onSubmitted;
   final bool autofocus;
 
   @override
@@ -23,18 +26,20 @@ class PlanNumberField extends StatelessWidget {
     final t = context.tokens;
     return SizedBox(
       width: 72,
-      height: 34,
+      height: hasSoftKeyboard ? 40 : 34,
       child: Semantics(
         label: label,
         textField: true,
         child: TextField(
           controller: controller,
-          autofocus: autofocus,
+          autofocus: autofocus && canAutofocusFields,
+          textInputAction: TextInputAction.done,
+          onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           textAlign: TextAlign.right,
           onChanged: onChanged,
-          style: t.monoStyle(fontSize: 13, color: t.text),
+          style: t.monoStyle(fontSize: typedFontSize(13), color: t.text),
           decoration: const InputDecoration(
             isDense: true,
             contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),

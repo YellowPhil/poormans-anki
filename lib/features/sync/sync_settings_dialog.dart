@@ -7,6 +7,7 @@ import '../../theme/design_tokens.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/chrome.dart';
 import 'sign_out.dart';
+import '../../widgets/soft_keyboard.dart';
 
 export 'sign_out.dart' show formatClock;
 
@@ -100,7 +101,9 @@ class _SyncSettingsDialogState extends ConsumerState<SyncSettingsDialog> {
               TextField(
                 key: const Key('sync-url'),
                 controller: _url,
-                autofocus: true,
+                autofocus: canAutofocusFields,
+                autocorrect: false,
+                enableSuggestions: false,
                 keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
                   labelText: 'Server URL',
@@ -112,6 +115,8 @@ class _SyncSettingsDialogState extends ConsumerState<SyncSettingsDialog> {
               TextField(
                 key: const Key('sync-email'),
                 controller: _email,
+                autocorrect: false,
+                enableSuggestions: false,
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
                   labelText: 'Email (development only)',
