@@ -6,16 +6,31 @@ import '../../sync/sync_settings.dart';
 import '../../theme/design_tokens.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/chrome.dart';
+import '../deck/card_editor.dart' show EditorHeader;
 import 'sign_out.dart';
 import '../../widgets/soft_keyboard.dart';
 
 export 'sign_out.dart' show formatClock;
 
-Future<void> showSyncSettings(BuildContext context) =>
-    showWindow<void>(context, (_) => const SyncSettingsDialog());
+/// Phones push a full-screen page; wider layouts open a window.
+Future<void> showSyncSettings(BuildContext context) {
+  if (MediaQuery.sizeOf(context).width < 880) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => const Scaffold(
+          body: SafeArea(child: SyncSettingsDialog(compact: true)),
+        ),
+      ),
+    );
+  }
+  return showWindow<void>(context, (_) => const SyncSettingsDialog());
+}
 
 class SyncSettingsDialog extends ConsumerStatefulWidget {
-  const SyncSettingsDialog({super.key});
+  const SyncSettingsDialog({super.key, this.compact = false});
+
+  final bool compact;
 
   @override
   ConsumerState<SyncSettingsDialog> createState() => _SyncSettingsDialogState();
@@ -61,19 +76,91 @@ class _SyncSettingsDialogState extends ConsumerState<SyncSettingsDialog> {
     final settings = ref.watch(syncSettingsProvider).value;
     final canSync =
         (settings?.enabled ?? false) && status.phase != SyncPhase.syncing;
+    final syncNow = AppButton(
+      key: const Key('sync-now'),
+      label: 'Sync now',
+      kind: widget.compact ? ButtonKind.outline : ButtonKind.text,
+      height: widget.compact ? 46 : 34,
+      radius: widget.compact ? 12 : 8,
+      expand: widget.compact,
+      onPressed: canSync
+          ? ref.read(syncServiceProvider.notifier).syncNow
+          : null,
+    );
+    final form = Material(
+      type: MaterialType.transparency,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(widget.compact ? 16 : 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const Key('sync-url'),
+              controller: _url,
+              autofocus: canAutofocusFields,
+              autocorrect: false,
+              enableSuggestions: false,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.next,
+              style: TextStyle(fontSize: typedFontSize(14)),
+              decoration: const InputDecoration(
+                labelText: 'Server URL',
+                hintText: 'https://anki.example.com',
+                helperText: 'Leave empty to keep data on this device only.',
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('sync-email'),
+              controller: _email,
+              autocorrect: false,
+              enableSuggestions: false,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _save(),
+              style: TextStyle(fontSize: typedFontSize(14)),
+              decoration: const InputDecoration(
+                labelText: 'Email (development only)',
+                helperText:
+                    'Sent as Remote-Email when no auth proxy sets it for you.',
+                helperMaxLines: 2,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              _describe(status),
+              key: const Key('sync-status'),
+              style: TextStyle(
+                fontSize: 13,
+                color: status.phase == SyncPhase.error ? t.danger : t.muted,
+              ),
+            ),
+            if (widget.compact) ...[const SizedBox(height: 16), syncNow],
+          ],
+        ),
+      ),
+    );
+    if (widget.compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          EditorHeader(
+            title: 'Sync',
+            onCancel: () => Navigator.of(context).pop(),
+            onSave: _save,
+            saveKey: const Key('sync-save'),
+          ),
+          Expanded(child: form),
+        ],
+      );
+    }
     return WindowPanel(
       title: 'Sync',
       width: 480,
       footer: Row(
         children: [
-          AppButton(
-            key: const Key('sync-now'),
-            label: 'Sync now',
-            kind: ButtonKind.text,
-            onPressed: canSync
-                ? ref.read(syncServiceProvider.notifier).syncNow
-                : null,
-          ),
+          syncNow,
           const Spacer(),
           AppButton(
             label: 'Cancel',
@@ -90,52 +177,7 @@ class _SyncSettingsDialogState extends ConsumerState<SyncSettingsDialog> {
           ),
         ],
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                key: const Key('sync-url'),
-                controller: _url,
-                autofocus: canAutofocusFields,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  labelText: 'Server URL',
-                  hintText: 'https://anki.example.com',
-                  helperText: 'Leave empty to keep data on this device only.',
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                key: const Key('sync-email'),
-                controller: _email,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Email (development only)',
-                  helperText: 'Sent as Remote-Email when no auth proxy sets it for you.',
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                _describe(status),
-                key: const Key('sync-status'),
-                style: TextStyle(
-                  fontSize: 13,
-                  color: status.phase == SyncPhase.error ? t.danger : t.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: form,
     );
   }
 
