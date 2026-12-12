@@ -135,7 +135,10 @@ class StatisticsTab extends ConsumerWidget {
         children: [
           MobileHeader(
             title: 'Statistics',
-            trailing: [_RangeButton(range: range)],
+            trailing: [
+              for (final r in StatsRange.values) _RangeTab(range: r),
+              const SizedBox(width: 12),
+            ],
           ),
           Expanded(child: PageColumn(compact: true, children: body)),
         ],
@@ -174,7 +177,8 @@ class _RangeTab extends ConsumerWidget {
           selected: selected,
           child: AnimatedContainer(
             duration: context.motion(120),
-            height: 38,
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 2),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               border: Border(
@@ -192,61 +196,6 @@ class _RangeTab extends ConsumerWidget {
                 color: selected || state.hovered ? t.text : t.muted,
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RangeButton extends ConsumerWidget {
-  const _RangeButton({required this.range});
-
-  final StatsRange range;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.tokens;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Pressable(
-        key: const Key('stats-range'),
-        onTap: () => showAppSheet<void>(
-          context,
-          title: 'Range',
-          builder: (sheetContext) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (i, r) in StatsRange.values.indexed)
-                SheetAction(
-                  key: Key('stats-range-${r.name}'),
-                  label: r == range ? '${r.label}  ✓' : r.label,
-                  last: i == StatsRange.values.length - 1,
-                  onTap: () {
-                    ref.read(statsRangeProvider.notifier).select(r);
-                    Navigator.of(sheetContext).pop();
-                  },
-                ),
-              const SizedBox(height: 12),
-            ],
-          ),
-        ),
-        radius: 10,
-        builder: (context, state) => Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: state.hovered ? t.hover : t.surface,
-            borderRadius: t.corners(10),
-            border: Border.all(color: t.border),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(range.label, style: const TextStyle(fontSize: 13)),
-              const SizedBox(width: 6),
-              Text('▾', style: TextStyle(color: t.muted)),
-            ],
           ),
         ),
       ),
