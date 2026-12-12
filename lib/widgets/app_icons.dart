@@ -12,6 +12,7 @@ abstract final class AppIcons {
   static const back = Icons.chevron_left_rounded;
   static const appearance = Icons.contrast_rounded;
   static const add = Icons.add_rounded;
+  static const subtract = Icons.remove_rounded;
   static const cloud = Icons.cloud_outlined;
   static const cloudOff = Icons.cloud_off_outlined;
   static const undo = Icons.undo_rounded;

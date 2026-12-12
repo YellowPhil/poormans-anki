@@ -1,21 +1,19 @@
-import 'package:anki_core/anki_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/providers.dart';
 import '../../state/study_day.dart';
-import '../../state/study_queue.dart';
 import '../../sync/account.dart';
 import '../../sync/sync_service.dart';
 import '../../theme/appearance.dart';
 import '../../theme/design_tokens.dart';
-import '../../widgets/app_button.dart';
 import '../../widgets/app_icons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/pressable.dart';
+import '../../widgets/soft_keyboard.dart';
 import '../study_plan/catch_up_sheet.dart';
 import '../study_plan/days_off.dart';
-import '../study_plan/plan_fields.dart';
 import '../sync/sign_out.dart';
 import '../sync/sync_settings_dialog.dart';
 import 'appearance_picker.dart';
@@ -45,35 +43,27 @@ class SettingsView extends ConsumerWidget {
               _Group(
                 label: 'Study plan',
                 rows: [
-                  _Row(
+                  _StepperRow(
                     key: const Key('settings-review-budget'),
                     label: 'Reviews per day',
-                    value: '${preferences.reviewBudget}',
-                    onTap: () => _editNumber(
-                      context,
-                      ref,
-                      title: 'Reviews per day',
-                      hint: 'Reviews beyond this wait in the backlog.',
-                      initial: preferences.reviewBudget,
-                      apply: (n) =>
-                          n > 0 ? preferences.copyWith(reviewBudget: n) : null,
-                    ),
+                    count: preferences.reviewBudget,
+                    step: 10,
+                    least: 1,
+                    onChanged: (n) => ref
+                        .read(decksProvider.notifier)
+                        .savePreferences(preferences.copyWith(reviewBudget: n)),
                   ),
-                  _Row(
+                  _StepperRow(
                     key: const Key('settings-new-cards'),
                     label: 'New cards per day',
-                    value: '${preferences.newCardsPerDay}',
-                    onTap: () => _editNumber(
-                      context,
-                      ref,
-                      title: 'New cards per day',
-                      hint:
-                          'Slows to ${StudyQueue.throttledNewCardsPerDay} a '
-                          'day while the backlog is '
-                          '${StudyQueue.backlogThrottle} or more.',
-                      initial: preferences.newCardsPerDay,
-                      apply: (n) => preferences.copyWith(newCardsPerDay: n),
-                    ),
+                    count: preferences.newCardsPerDay,
+                    step: 1,
+                    least: 0,
+                    onChanged: (n) => ref
+                        .read(decksProvider.notifier)
+                        .savePreferences(
+                          preferences.copyWith(newCardsPerDay: n),
+                        ),
                   ),
                   _Row(
                     key: const Key('settings-days-off'),
@@ -164,30 +154,6 @@ class SettingsView extends ConsumerWidget {
       ],
     );
   }
-
-  static Future<void> _editNumber(
-    BuildContext context,
-    WidgetRef ref, {
-    required String title,
-    required String hint,
-    required int initial,
-    required StudyPreferences? Function(int value) apply,
-  }) => showAppSheet<void>(
-    context,
-    title: title,
-    subtitle: hint,
-    builder: (sheetContext) => _NumberSheet(
-      label: title,
-      initial: initial,
-      onSave: (value) async {
-        final next = apply(value);
-        if (next != null) {
-          await ref.read(decksProvider.notifier).savePreferences(next);
-        }
-        if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-      },
-    ),
-  );
 }
 
 class _Group extends StatelessWidget {
@@ -279,64 +245,152 @@ class _Row extends StatelessWidget {
   }
 }
 
-class _NumberSheet extends StatefulWidget {
-  const _NumberSheet({
+/// Saves on every step and every valid keystroke, so the row needs no
+/// confirm button; the number is a real field, so one tap on it opens the keypad.
+class _StepperRow extends StatefulWidget {
+  const _StepperRow({
+    super.key,
     required this.label,
-    required this.initial,
-    required this.onSave,
+    required this.count,
+    required this.step,
+    required this.least,
+    required this.onChanged,
   });
 
   final String label;
-  final int initial;
-  final Future<void> Function(int value) onSave;
+  final int count;
+  final int step;
+  final int least;
+  final ValueChanged<int> onChanged;
 
   @override
-  State<_NumberSheet> createState() => _NumberSheetState();
+  State<_StepperRow> createState() => _StepperRowState();
 }
 
-class _NumberSheetState extends State<_NumberSheet> {
-  late final _value = TextEditingController(text: '${widget.initial}');
+class _StepperRowState extends State<_StepperRow> {
+  late final _typed = TextEditingController(text: '${widget.count}');
+  late final _focus = FocusNode()..addListener(_restoreWhenBlurred);
+
+  @override
+  void didUpdateWidget(_StepperRow old) {
+    super.didUpdateWidget(old);
+    if (!_focus.hasFocus) _typed.text = '${widget.count}';
+  }
 
   @override
   void dispose() {
-    _value.dispose();
+    _typed.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
-  void _save() {
-    final value = int.tryParse(_value.text);
-    if (value != null) widget.onSave(value);
+  void _restoreWhenBlurred() {
+    if (!_focus.hasFocus) _typed.text = '${widget.count}';
+  }
+
+  void _stepBy(int delta) {
+    final stepped = widget.count + delta;
+    final count = stepped < widget.least ? widget.least : stepped;
+    _typed.text = '$count';
+    if (count != widget.count) widget.onChanged(count);
+  }
+
+  void _saveTyped(String text) {
+    final count = int.tryParse(text);
+    if (count != null && count >= widget.least && count != widget.count) {
+      widget.onChanged(count);
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      16,
-      0,
-      16,
-      12 + MediaQuery.viewInsetsOf(context).bottom,
-    ),
-    child: Row(
-      children: [
-        PlanNumberField(
-          key: const Key('settings-number'),
-          controller: _value,
-          label: widget.label,
-          autofocus: true,
-          onSubmitted: _save,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: AppButton(
-            key: const Key('settings-number-save'),
-            label: 'Save',
-            kind: ButtonKind.fill,
-            height: 44,
-            expand: true,
-            onPressed: _save,
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 50),
+      padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(widget.label, style: const TextStyle(fontSize: 15)),
+          ),
+          _StepButton(
+            icon: AppIcons.subtract,
+            label: 'Fewer',
+            onTap: widget.count > widget.least
+                ? () => _stepBy(-widget.step)
+                : null,
+          ),
+          SizedBox(
+            width: 52,
+            child: Semantics(
+              label: widget.label,
+              textField: true,
+              child: TextField(
+                controller: _typed,
+                focusNode: _focus,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(4),
+                ],
+                textAlign: TextAlign.center,
+                onChanged: _saveTyped,
+                onTap: () => _typed.selection = TextSelection(
+                  baseOffset: 0,
+                  extentOffset: _typed.text.length,
+                ),
+                style: t.monoStyle(fontSize: 16, color: t.text),
+                decoration: borderlessInput(),
+              ),
+            ),
+          ),
+          _StepButton(
+            icon: AppIcons.add,
+            label: 'More',
+            onTap: () => _stepBy(widget.step),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StepButton extends StatelessWidget {
+  const _StepButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Semantics(
+      label: label,
+      button: true,
+      child: Pressable(
+        onTap: onTap,
+        radius: 10,
+        builder: (context, state) => Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: state.hovered ? t.hover : t.canvas,
+            borderRadius: t.corners(10),
+            border: Border.all(color: t.border),
+          ),
+          child: Icon(
+            icon,
+            size: 18,
+            color: onTap == null ? t.muted.withValues(alpha: 0.4) : t.text,
           ),
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
